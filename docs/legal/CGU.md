@@ -1,89 +1,43 @@
-# Conditions Générales d'Utilisation, Mon Prof Perso (MP²)
+# Conditions générales d’utilisation
 
-**Brouillon du 29 novembre 2026**
+**Mon Prof Perso · Projet du 29 novembre 2026 · En attente de publication**
 
-> ⚠️ **Modèle à faire valider par un conseil juridique ivoirien avant publication.**
-> Rédigé pour le droit de la Côte d'Ivoire (notamment la Loi N°2013-450 du 19 juin
-> 2013 relative à la protection des données à caractère personnel). Les mentions
-> entre ⟨…⟩ doivent être complétées par l'exploitant.
+## 1. À qui s’appliquent ces conditions
 
-## 1. Objet
-Les présentes Conditions Générales d'Utilisation (« CGU ») régissent l'accès et
-l'utilisation de l'application et des services **Mon Prof Perso (MP²)**
-(« le Service »), plateforme de mise en relation pour le soutien scolaire à
-domicile et en ligne en Côte d'Ivoire, éditée par ⟨raison sociale⟩
-(« l’Éditeur »). L’acceptation des CGU est recueillie lors de la création du compte.
+Les présentes conditions régissent l’utilisation du site monprofperso.com et des applications Mon Prof Perso par les familles, les élèves et les professeurs. Mon Prof Perso permet de rechercher un professeur, de transmettre une demande de soutien scolaire et de suivre les cours organisés, principalement en Côte d’Ivoire. Les mentions légales identifient l’exploitant et indiquent comment le joindre.
 
-## 2. Définitions
-- **Utilisateur** : toute personne disposant d'un compte (Parent, Élève, Professeur).
-- **Parent** : personne inscrivant et/ou finançant les cours d'un Élève.
-- **Élève** : bénéficiaire des cours, le cas échéant mineur.
-- **Professeur** : intervenant proposant des cours via le Service.
-- **Contenu** : ressources pédagogiques, messages, avis et fichiers échangés.
+## 2. Créer et protéger son compte
 
-## 3. Inscription et compte
-3.1. L'inscription requiert des informations exactes (nom, numéro de téléphone,
-rôle) et l’acceptation des présentes CGU et de la Politique de confidentialité. Le compte est créé après vérification du numéro par un code WhatsApp à durée limitée.
-3.2. **Mineurs** : un compte concernant un Élève mineur requiert le
-**consentement préalable d'un parent ou tuteur légal**, recueilli à l'inscription.
-3.3. L'Utilisateur est responsable de la confidentialité de ses identifiants et
-de toute activité réalisée depuis son compte.
+Renseignez votre nom, votre rôle et un numéro de téléphone auquel vous avez accès. L’adresse e-mail est facultative pour l’inscription. Le compte est créé après acceptation des conditions, prise de connaissance de la politique de confidentialité et vérification du numéro par un code WhatsApp à usage unique. Gardez ce code confidentiel. Contactez le support en cas de perte d’accès, de changement de numéro ou d’utilisation suspecte du compte.
 
-## 4. Description du Service
-4.1. Le Service permet de rechercher un Professeur vérifié, réserver des cours
-à domicile, suivre la progression et utiliser les moyens de paiement affichés au moment du règlement. Les cours en ligne, les groupes et les formules d’abonnement peuvent être proposés selon les offres et conditions affichées dans le Service.
-4.2. L'Éditeur est un intermédiaire technique de mise en relation ; il n'est pas
-partie au contrat pédagogique entre le Parent/Élève et le Professeur, sauf
-disposition contraire.
+Une personne mineure doit obtenir l’accord préalable de son représentant légal. Le formulaire élève demande de déclarer cet accord. Le parent ou représentant légal peut utiliser son propre compte pour gérer les informations et les besoins de l’enfant. Les professeurs doivent fournir des informations exactes sur leurs qualifications, disponibilités et tarifs. Une candidature peut être examinée avant la mise en ligne du profil.
 
-## 5. Réservation, acceptation et annulation
-5.1. Une réservation est « en attente » jusqu'à **acceptation par le Professeur**
-concerné ; elle peut être refusée. L'Utilisateur est notifié de la décision.
-5.2. Un report de cours doit être accepté par l’autre partie. ⟨Compléter les délais, motifs et conséquences financières d’une annulation ou d’un report.⟩
+## 3. Demandes de cours et réservations
 
-## 6. Paiement
-6.1. Les paiements s'effectuent via les moyens proposés (Mobile Money : Orange
-Money, MTN MoMo, Wave, etc.). Les prix sont indiqués en francs CFA (FCFA).
-6.2. Le prix de la réservation est affiché avant le règlement. La réservation passe à l’état payé après confirmation du prestataire de paiement. ⟨Compléter le taux ou le mode de calcul de la commission, les délais de reversement et les règles de remboursement.⟩
-6.3. Le service indique les places disponibles, les conditions d’inscription au groupe et, le cas échéant, la formule requise. Les informations pratiques du groupe sont mises à disposition après confirmation de l’inscription.
-6.4. Une formule à durée définie s’achète pour la période affichée et se renouvelle à l’initiative de l’utilisateur. Les groupes inclus sont indiqués dans l’offre.
-6.5. Le code de parrainage est lié à un compte vérifié. Un compte peut utiliser un seul code. Les éventuels avantages sont soumis aux conditions affichées avant leur attribution.
+Une demande indique le besoin de l’élève, le format et, lorsqu’ils sont définis, le tarif, le lieu ou le créneau souhaités. Elle reste en attente jusqu’à l’acceptation du professeur. Les changements de lieu, de créneau ou de tarif doivent être convenus par les participants. Pour un cours à domicile, transmettez l’adresse précise uniquement à l’intervenant concerné par la séance.
 
-## 7. Obligations des Utilisateurs
-L'Utilisateur s'engage à un usage licite et de bonne foi, à ne pas usurper
-d'identité, à ne pas publier de contenu illicite, et à respecter les autres
-Utilisateurs. Les Professeurs garantissent l'exactitude des informations de leur
-profil et la qualité des prestations.
+Mon Prof Perso fournit les outils de mise en relation, de réservation et de suivi. Le professeur assure la prestation pédagogique convenue. Il reste responsable de la préparation et du déroulement des cours. Les fonctionnalités disponibles et les modalités de chaque offre sont indiquées dans le service.
 
-## 8. Contenu et propriété intellectuelle
-8.1. Les marques, logos (« MP² »), et éléments du Service sont protégés.
-8.2. L'Utilisateur conserve ses droits sur le Contenu qu'il publie et concède à
-l'Éditeur une licence d'usage strictement nécessaire au fonctionnement du Service.
+## 4. Prix, paiement, report et remboursement
 
-## 9. Données personnelles
-Le traitement des données est décrit dans la **Politique de confidentialité**,
-conforme à la Loi N°2013-450. L'Utilisateur dispose de droits d'accès, de
-rectification et de suppression (voir ladite politique).
+Lorsqu’un règlement est proposé, l’écran récapitulatif affiche le montant en francs CFA, les frais éventuels et le moyen disponible avant confirmation. Le paiement est pris en compte après confirmation du prestataire. Consultez le statut de la réservation avant de renouveler une opération.
 
-## 10. Responsabilité
-Le Service est fourni « en l'état ». L'Éditeur met en œuvre des moyens
-raisonnables de disponibilité et de sécurité, sans garantir l'absence
-d'interruption. Sa responsabilité est limitée dans les conditions du droit
-applicable.
+Pour reporter ou annuler une séance, utilisez les options de la réservation ou contactez le support en indiquant sa référence. Le report prend effet après accord de l’autre partie. Les conséquences financières, les délais de demande et les modalités de remboursement ou de reversement sont précisés dans les règles commerciales applicables à l’offre, accessibles avant paiement. Les droits légaux du consommateur restent applicables.
 
-## 11. Suspension et résiliation
-L'Éditeur peut suspendre ou clôturer un compte en cas de manquement aux CGU.
-L’Utilisateur peut demander la fermeture de son compte dans les paramètres. Les obligations en cours peuvent nécessiter un traitement préalable. La Politique de confidentialité décrit les données conservées après fermeture.
+## 5. Comportement et contenus
 
-## 12. Modification des CGU
-Les CGU peuvent évoluer ; la version applicable est identifiée par son numéro
-(ci-dessus). Une nouvelle acceptation peut être sollicitée en cas de révision
-substantielle.
+Utilisez le service de bonne foi. Respectez les autres personnes, leurs données et leur sécurité. L’usurpation d’identité, le harcèlement, les annonces trompeuses et la diffusion de documents sans autorisation sont interdits. Un avis doit reposer sur une expérience de cours réelle et respecter la vie privée des personnes.
 
-## 13. Droit applicable et litiges
-Les présentes CGU sont régies par le **droit ivoirien**. À défaut de règlement
-amiable, les litiges relèvent des **juridictions compétentes d'Abidjan**, sous
-réserve des dispositions d'ordre public.
+Les personnes qui déposent une ressource, un avis, un bilan ou une pièce de dossier doivent disposer des droits nécessaires. Elles autorisent l’exploitant à stocker et à transmettre ce contenu aux personnes habilitées pour rendre le service demandé. Les profils et avis destinés à la publication peuvent être accessibles au public. Signalez au support tout contenu abusif ou toute atteinte à vos droits.
 
-## 14. Contact
-⟨adresse e-mail / postale de l'Éditeur⟩.
+## 6. Suspension et fermeture du compte
+
+L’exploitant peut limiter ou suspendre l’accès en cas de fraude présumée, de risque pour une personne ou de manquement grave. Le support peut examiner une contestation et indiquer les démarches de régularisation applicables.
+
+Vous pouvez demander la fermeture du compte dans les paramètres. Le service peut demander de vérifier votre identité. Une séance, une transaction ou un litige en cours peut nécessiter un traitement avant la clôture. La politique de confidentialité décrit les données pouvant être conservées après celle-ci.
+
+## 7. Réclamations, droit applicable et mises à jour
+
+Adressez vos réclamations au support figurant dans les mentions légales. Indiquez la référence de la réservation et les éléments nécessaires à l’examen de votre demande. Le droit ivoirien s’applique. Les juridictions compétentes sont déterminées selon les règles applicables, y compris les règles impératives de protection du consommateur.
+
+La version des documents présentée à l’inscription est enregistrée avec l’acceptation. Une mise à jour des conditions peut nécessiter une nouvelle acceptation avant l’utilisation des fonctions concernées.

@@ -5,10 +5,10 @@ Notes d'ingénierie tirées des documents officiels rangés dans `docs/legal/`.
 avant mise en production. Objectif : que l'architecture technique anticipe les
 obligations légales ivoiriennes plutôt que de les découvrir en prod.
 
-Les notes sur les prestataires et le pays d’hébergement reflètent les
-hypothèses initiales. Se référer à [la checklist de
-publication](SECURITY-RELEASE.md) pour les contrôles à vérifier sur la
-configuration effective.
+L’état de l’hébergement et les transferts sont décrits dans le
+[dossier de préparation ARTCI](legal/ARTCI-transfert-donnees-REMPLI.md).
+La [checklist de publication](SECURITY-RELEASE.md) indique les contrôles à
+vérifier sur la configuration effective.
 
 ## Documents de référence (`docs/legal/`)
 - **CEPICI, `CEPICI-creation-entreprise-SAS.pdf`** : liste des pièces et frais
@@ -28,27 +28,23 @@ L'application traite des **données à caractère personnel**, dont certaines de
 - `users` (nom, téléphone, rôle), `courses`/`bookings` (élève, créneau, lieu),
 - `progress_subjects` (résultats scolaires → données sur des mineurs),
 - `transactions`, `payment_accounts` (Mobile Money → données financières),
-- `resources` et fichiers, conservés dans le stockage compatible S3 configuré
-  ou en base (`backend/api/src/storage.ts`).
+- `resources` et documents, conservés dans le stockage privé Cloudflare R2
+  (`backend/api/src/storage.ts`).
 
 L'exploitant est **responsable de traitement** au sens de la loi 2013-450 ;
 l'ARTCI est l'autorité de contrôle.
 
 ## Obligations à anticiper (et leur traduction technique)
 
-### 1. Localisation des données / transfert hors CEDEAO  ✅ décidé
-La loi encadre le **transfert de données hors de l'espace CEDEAO**.
-- **Décision projet** : l'API, Postgres **et** le stockage objet (MinIO/S3) sont
-  hébergés **en Côte d'Ivoire** → **dans l'espace CEDEAO**. Plan technique et
-  hébergeurs recommandés : `docs/HOSTING.md`. L'hébergement ne
-  constitue donc **pas** un transfert hors CEDEAO ; aucune autorisation de
-  transfert n'est requise pour l'hébergement lui-même.
-- **Reste à surveiller** : tout **sous-traitant hors CEDEAO** introduit plus tard
-  (notifications push Google FCM / Apple APNs, passerelle de paiement étrangère,
-  e-mailing) **déclencherait** le formulaire ARTCI. Voir le formulaire pré-rempli
-  `docs/legal/ARTCI-transfert-donnees-REMPLI.md`.
-- **À la place** : prévoir une **déclaration/autorisation de traitement** ordinaire
-  auprès de l'ARTCI (registre des traitements, section 3 ci-dessous).
+### 1. Localisation des données et transferts hors CEDEAO
+
+La production utilise Contabo pour l’API et PostgreSQL, Cloudflare R2 pour les
+fichiers et sauvegardes et OpenWA avec WhatsApp pour les codes. L’étude
+d’hébergement en Côte d’Ivoire décrit un scénario distinct de cette configuration.
+Les pays et les entités contractuelles de chaque prestataire doivent être
+confirmés pour compléter l’annexe de transfert. L’article 26 de la loi
+n° 2013-450 prévoit une autorisation avant tout transfert vers un pays tiers.
+[Loi n° 2013-450](https://www.autoritedeprotection.ci/docs/Loi-2013-450.pdf).
 
 ### 2. Consentement (dont parental pour les mineurs)  ✅ socle en place
 - **Implémenté** : à l'inscription, l'utilisateur accepte les CGU + politique de
@@ -73,7 +69,11 @@ La loi encadre le **transfert de données hors de l'espace CEDEAO**.
   publiés et en conserve un reçu. Une révision impose une nouvelle acceptation.
   Une demande publique de devis conserve son propre reçu lié au formulaire.
 
-### 3. Déclaration / autorisation des traitements auprès de l'ARTCI
+### 3. Autorisation des traitements auprès de l’ARTCI
+
+- L’inscription utilise les numéros de téléphone. L’article 7 prévoit une
+  autorisation préalable pour leur traitement.
+  [Loi n° 2013-450](https://www.autoritedeprotection.ci/docs/Loi-2013-450.pdf).
 - Recenser les **traitements** (authentification, réservation, paiement, suivi
   scolaire, support pédagogique) et leur **finalité**, **durée de conservation**,
   **destinataires**, exactement les rubriques du formulaire ARTCI.
@@ -87,17 +87,18 @@ La loi encadre le **transfert de données hors de l'espace CEDEAO**.
   (Postgres + bucket), durées de conservation, journalisation des accès.
 
 ## Checklist prod (résumé)
-- [ ] Société immatriculée (CEPICI) → responsable de traitement identifié.
-- [x] Hébergement Postgres + stockage objet **en Côte d'Ivoire (CEDEAO)** →
-      pas de transfert hors CEDEAO (décision projet).
+- [ ] Identifier le responsable du traitement et renseigner ses coordonnées et
+      son immatriculation selon le statut applicable.
+- [ ] Confirmer les lieux de traitement et de stockage chez les prestataires.
 - [x] Socle de consentement (CGU + confidentialité) + **consentement parental**
       pour les mineurs, tracé en base (migration `1700000008000`, apps câblées).
-- [ ] Rédiger les CGU + politique de confidentialité réelles (texte juridique).
-- [ ] Déclaration/autorisation de traitement auprès de l'ARTCI (registre).
+- [ ] Finaliser et publier les CGU, la politique de confidentialité et les mentions
+      légales après confirmation des informations manquantes.
+- [ ] Vérifier l’autorisation ARTCI qui couvre les numéros de téléphone.
 - [ ] Process droits des personnes (accès / rectification / suppression).
 - [ ] Politique de conservation + chiffrement au repos et en transit (prod).
-- [ ] Si sous-traitant hors CEDEAO un jour : formulaire ARTCI
-      (`ARTCI-transfert-donnees-REMPLI.md`).
+- [ ] Vérifier le périmètre des autorisations de transfert hors CEDEAO
+      (`legal/ARTCI-transfert-donnees-REMPLI.md`).
 
 ## Marque
 Le logo officiel (`docs/logo/mp2-logo.png`), **« MP² » / « Un succès inévitable »**, utilise le vert `#0E5A43` du design system (cohérent avec `CLAUDE.md`). À
