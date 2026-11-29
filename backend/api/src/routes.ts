@@ -4,7 +4,7 @@ import { ValidationError, optionalString, optionalPhone, optionalEnum, optionalN
 import { optionalAuth, currentUserId, requireAuth, requireTeacher, requireAdmin, requireRecentAuth, isDemoMode, AuthError } from "./auth";
 import { registerAuthRoutes } from "./authRoutes";
 import { accountRouter } from "./account";
-import { productionRouter, launchGate, invalidateReadiness } from "./production";
+import { productionRouter, launchGate, invalidateReadiness, DEMO_TEACHER, DEMO_REVIEW } from "./production";
 import { putFile, getFileStream, finalizeUploads } from "./storage";
 import { registerTeacherApplicationRoutes } from "./teacherApplications";
 import { registerTeacherProfileRoutes, computeProfileCompletion } from "./teacherProfile";
@@ -190,6 +190,7 @@ api.get("/teachers", wrap(async (req, res) => {
   const params: any[] = [];
   const where: string[] = ["archived_at IS NULL", "verified=TRUE", "EXISTS (SELECT 1 FROM users u WHERE u.teacher_id=teachers.id AND u.role='teacher' AND u.deleted_at IS NULL)",
     "NOT EXISTS (SELECT 1 FROM users u JOIN account_deletion_requests d ON d.user_id=u.id AND d.status='pending' WHERE u.teacher_id=teachers.id)"];
+  if (!isDemoMode()) where.push(`NOT ${DEMO_TEACHER}`);
   if (format) { params.push(format); where.push(`$${params.length} = ANY(formats)`); }
   if (level)  { params.push(level);  where.push(`$${params.length} = ANY(levels)`); }
   const sql = `SELECT id, initials, name, subjects, rating, reviews_count, location,
@@ -203,10 +204,12 @@ api.get("/teachers", wrap(async (req, res) => {
 api.get("/teachers/:id", wrap(async (req, res) => {
   const t = await pool.query(`SELECT * FROM teachers WHERE id=$1 AND archived_at IS NULL AND verified=TRUE
     AND EXISTS (SELECT 1 FROM users u WHERE u.teacher_id=teachers.id AND u.role='teacher' AND u.deleted_at IS NULL)
-    AND NOT EXISTS (SELECT 1 FROM users u JOIN account_deletion_requests d ON d.user_id=u.id AND d.status='pending' WHERE u.teacher_id=teachers.id)`, [req.params.id]);
+    AND NOT EXISTS (SELECT 1 FROM users u JOIN account_deletion_requests d ON d.user_id=u.id AND d.status='pending' WHERE u.teacher_id=teachers.id)
+    ${isDemoMode() ? "" : `AND NOT ${DEMO_TEACHER}`}`, [req.params.id]);
   if (!t.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
   const reviews = await pool.query(
-    "SELECT author_initials, author_name, rating, time_ago, text FROM reviews WHERE teacher_id=$1 ORDER BY id",
+    `SELECT author_initials, author_name, rating, time_ago, text FROM reviews WHERE teacher_id=$1
+      ${isDemoMode() ? "" : `AND NOT ${DEMO_REVIEW}`} ORDER BY id`,
     [req.params.id]
   );
   res.json({ ...t.rows[0], reviews: reviews.rows });
@@ -254,7 +257,8 @@ api.post("/bookings", wrap(async (req, res) => {
     if ((await client.query("SELECT 1 FROM account_deletion_requests WHERE user_id=$1 AND status='pending'", [user.id])).rowCount)
       throw new AuthError(409,"account_closing","Annulez votre demande de fermeture de compte avant une nouvelle réservation");
     if (user.teacher_id === teacherId) throw new ValidationError("teacherId", "vous ne pouvez pas réserver votre propre cours");
-    const teacher = (await client.query("SELECT * FROM teachers WHERE id=$1 AND archived_at IS NULL FOR UPDATE", [teacherId])).rows[0];
+    const teacher = (await client.query(`SELECT * FROM teachers WHERE id=$1 AND archived_at IS NULL
+      ${isDemoMode() ? "" : `AND NOT ${DEMO_TEACHER}`} FOR UPDATE`, [teacherId])).rows[0];
     if (!teacher) throw new ValidationError("teacherId", "professeur introuvable");
     if (!teacher.verified) throw new ValidationError("teacherId", "professeur non validé");
     if (!(await client.query("SELECT id FROM users WHERE teacher_id=$1 AND role='teacher' AND deleted_at IS NULL", [teacherId])).rowCount) {

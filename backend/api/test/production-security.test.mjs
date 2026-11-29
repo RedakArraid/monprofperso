@@ -25,6 +25,7 @@ const { pool } = require('../dist/db.js');
 const { applyMigrations } = require('../dist/migrations.js');
 const { optionalAuth, signJwt } = require('../dist/auth.js');
 const { accountRouter } = require('../dist/account.js');
+const { api: applicationApi } = require('../dist/routes.js');
 const { currentLegalConsent, validateConsentVersion } = require('../dist/consent.js');
 const { configurationFingerprint, productionReadiness, productionRouter, launchGate, limitPublicForms, invalidateReadiness } = require('../dist/production.js');
 const { createCourseReminders, deliverQueuedNotifications } = require('../dist/notifications.js');
@@ -61,6 +62,7 @@ before(async () => {
   for (const path of ['/auth/signup','/bookings','/needs/public','/teacher-applications']) {
     app.post('/api' + path, (_req, res) => res.json({ reachedHandler: true }));
   }
+  app.use('/api', applicationApi);
   app.use(errorHandler);
   server = http.createServer(app);
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -141,14 +143,38 @@ test('preuves de recette : même SHA ne suffit pas après une modification de co
   assert.equal((await productionReadiness()).checks.find(c=>c.key==='legal_review').ok,false);
 });
 
+test('catalogue public : un professeur de démonstration ne figure pas dans les parcours réels', async () => {
+  const profiles = (await pool.query(`INSERT INTO teachers(initials,name,subjects,rating,reviews_count,location,price_per_hour)
+    VALUES ('KN','Koffi N''Guessan','Mathématiques',4.9,128,'Abidjan',5000),
+      ('AA','Professeur validé','Mathématiques',0,0,'Abidjan',5000) RETURNING id`)).rows;
+  for (const profile of profiles) {
+    const owner = await user('teacher',true);
+    await pool.query('UPDATE users SET teacher_id=$1 WHERE id=$2',[profile.id,owner.id]);
+  }
+  await pool.query(`INSERT INTO reviews(teacher_id,author_initials,author_name,rating,time_ago,text)
+    VALUES ($1,'FB','Fatou B.',5,'il y a 2 semaines','Historique de démonstration')`,[profiles[1].id]);
+  const catalogue = await request('/api/teachers',undefined,undefined,'GET');
+  assert.equal(catalogue.status,200);
+  const ids = catalogue.body.map(teacher=>teacher.id);
+  assert.ok(ids.includes(profiles[1].id));
+  assert.ok(!ids.includes(profiles[0].id));
+  assert.equal((await request('/api/teachers/'+profiles[0].id,undefined,undefined,'GET')).status,404);
+  assert.deepEqual((await request('/api/teachers/'+profiles[1].id,undefined,undefined,'GET')).body.reviews,[]);
+});
+
 test('consentement : fichier révisé sans changement de version, ancien accord refusé, archive consultable', async () => {
+  process.env.NODE_ENV = 'production';
+  const unavailable = await request('/api/auth/otp-channels',undefined,undefined,'GET');
+  assert.equal(unavailable.status,200);
+  assert.equal(unavailable.body.whatsapp,true,'la connexion reste disponible');
+  assert.equal(unavailable.body.consentVersion,null);
   const firstKey = `legal/${databaseName}-1.pdf`;
   const secondKey = `legal/${databaseName}-2.pdf`;
   await putObject(firstKey,Buffer.from('%PDF-1.4\nInitial'),'application/pdf');
   await putObject(secondKey,Buffer.from('%PDF-1.4\nNouvelle rédaction'),'application/pdf');
   await pool.query("UPDATE legal_documents SET version='2026-10',storage_key=$1,mime_type='application/pdf' WHERE slug IN ('cgu','confidentialite')",[firstKey]);
   const first = await currentLegalConsent(); const owner = await user();
-  process.env.NODE_ENV = 'production';
+  assert.equal((await request('/api/auth/otp-channels',undefined,undefined,'GET')).body.consentVersion,first.version);
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:first.version})).body.accepted,true);
   const original = (await pool.query("SELECT revision_id FROM legal_documents WHERE slug='cgu'")).rows[0].revision_id;
   await pool.query("UPDATE legal_documents SET storage_key=$1 WHERE slug='cgu'",[secondKey]);
