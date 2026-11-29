@@ -141,6 +141,17 @@ let loginResendAt = 0;
 let loginBusy = false;
 let loginTimer;
 
+function updateLoginPhonePrefix() {
+  const country = $("#loginPhoneCountry").selectedOptions[0];
+  if (!country) return;
+  const flag = String.fromCodePoint(...Array.from(country.value, letter => 0x1f1e6 + letter.charCodeAt(0) - 65));
+  const hasPrefix = /^(\+|00)/.test($("#phone").value.trimStart());
+  $("#loginPhonePrefix").textContent = hasPrefix ? "🌐" : `${flag} ${country.dataset.dial}`;
+  $("#phone").placeholder = country.value === "CI" ? "07 00 00 00 00" : "Numéro local";
+}
+$("#loginPhoneCountry").addEventListener("change", updateLoginPhonePrefix);
+$("#phone").addEventListener("input", updateLoginPhonePrefix);
+
 function resetLoginChallenge() {
   loginChallenge = null;
   clearInterval(loginTimer);
@@ -267,6 +278,7 @@ function logout() {
   $("#login").hidden = false;
   $("#phone").value = "";
   $("#loginPhoneCountry").value = "CI";
+  updateLoginPhonePrefix();
 }
 
 let adminUserId = null;
@@ -277,6 +289,7 @@ function reauthenticateAdmin() {
   const destination = currentAdminView; const phone = adminPhone;
   document.querySelectorAll(".modal-back").forEach((element) => element.remove());
   logout(); returnAdminView = destination; $("#phone").value = phone;
+  updateLoginPhonePrefix();
   $("#loginErr").textContent = "Une nouvelle vérification d’identité est nécessaire. Connectez-vous puis recommencez l’action."; $("#loginErr").hidden = false;
 }
 function enterApp(user) {
@@ -297,8 +310,13 @@ async function boot() {
     if (phoneCountries.length) {
       const countrySelect = $("#loginPhoneCountry");
       const selected = countrySelect.value;
-      countrySelect.replaceChildren(...phoneCountries.map(({ code, name, callingCode }) => new Option(`${name} (${callingCode})`, code)));
+      countrySelect.replaceChildren(...phoneCountries.map(({ code, name, callingCode }) => {
+        const option = new Option(`${name} (${callingCode})`, code);
+        option.dataset.dial = callingCode;
+        return option;
+      }));
       countrySelect.value = selected;
+      updateLoginPhonePrefix();
     }
     const select = $("#loginChannel");
     select.querySelector('[value="whatsapp"]').disabled = !channels.whatsapp && !channels.demo;

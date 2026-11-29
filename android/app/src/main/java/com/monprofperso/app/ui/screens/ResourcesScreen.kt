@@ -82,7 +82,7 @@ fun ResourcesScreen(nav: NavActions) {
         (typeFilter == null || r.type == typeFilter) && matchesProgram(r, programFilter)
     }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("Ressources & supports", subtitle = "Cours, devoirs & exercices", onBack = { nav.back() })
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 4.dp)) {
             resourceFilters.forEach { (value, label) ->

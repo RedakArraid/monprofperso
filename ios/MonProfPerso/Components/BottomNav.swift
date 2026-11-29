@@ -19,18 +19,12 @@ struct BottomNav: View {
             ForEach(ParentTab.allCases.filter { $0 != .progres || router.featureEnabled("progress") }, id: \.self) { tab in
                 let (icon, label) = item(tab)
                 let active = tab == current
-                VStack(spacing: 4) {
-                    Image(systemName: icon).font(.system(size: 21))
-                    Text(label).font(active ? AkFont.bold(10) : AkFont.semibold(10))
-                }
-                .foregroundColor(active ? Ak.green : Ak.faint)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { router.selectTab(tab) }
+                NavigationTabButton(icon: icon, label: label, selected: active) { router.selectTab(tab) }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 6)
-        .background(.white)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .layoutPriority(1)
+        .background { Color.white.ignoresSafeArea(edges: .bottom) }
     }
 }
 
@@ -53,17 +47,33 @@ struct TeacherBottomNav: View {
             ForEach(TeacherTab.allCases, id: \.self) { tab in
                 let (icon, label) = item(tab)
                 let active = tab == current
-                VStack(spacing: 4) {
-                    Image(systemName: icon).font(.system(size: 21))
-                    Text(label).font(active ? AkFont.bold(10) : AkFont.semibold(10))
-                }
-                .foregroundColor(active ? Ak.green : Ak.faint)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { router.selectTeacherTab(tab) }
+                NavigationTabButton(icon: icon, label: label, selected: active) { router.selectTeacherTab(tab) }
             }
         }
-        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
-        .background(.white)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .layoutPriority(1)
+        .background { Color.white.ignoresSafeArea(edges: .bottom) }
+    }
+}
+
+
+private struct NavigationTabButton: View {
+    let icon: String
+    let label: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 21)).accessibilityHidden(true)
+                Text(label).font(selected ? AkFont.bold(10) : AkFont.semibold(10)).lineLimit(1)
+            }
+            .foregroundColor(selected ? Ak.green : Ak.faint)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -485,6 +485,9 @@ struct AuthPhoneCountry: Codable, Identifiable {
 
     var id: String { code }
     var label: String { "\(name) (\(callingCode))" }
+    var flag: String {
+        String(String.UnicodeScalarView(code.utf8.compactMap { UnicodeScalar(0x1F1E6 + Int($0) - 65) }))
+    }
 }
 
 struct OtpChannelsDTO: Codable {

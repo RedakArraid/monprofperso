@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useEffect, useState, type FormEvent } from "react";
+import { ChevronDown, Globe } from "lucide-react";
 
 type Session = { session: true; user: User };
 type PhoneCountry = { code: string; name: string; callingCode: string };
@@ -39,6 +40,9 @@ export function LoginPage() {
   const [parentalConsent, setParentalConsent] = useState(false);
   const [channels, setChannels] = useState<Channels | null>(null);
   const phoneCountries = channels?.phoneCountries ?? [ivoryCoast];
+  const selectedCountry = phoneCountries.find(({ code }) => code === phoneCountry) ?? ivoryCoast;
+  const hasInternationalPrefix = /^(\+|00)/.test(phone.trimStart());
+  const flag = String.fromCodePoint(...Array.from(selectedCountry.code, (letter) => 0x1f1e6 + letter.charCodeAt(0) - 65));
   const [channel, setChannel] = useState<"whatsapp" | "email">("whatsapp");
   const [email, setEmail] = useState("");
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
@@ -200,18 +204,26 @@ export function LoginPage() {
                       </>
                     ) : null}
                     <div className="space-y-1.5">
-                      <Label htmlFor="phone-country">Pays du numéro</Label>
-                      <Select id="phone-country" value={phoneCountry} onChange={(e) => setPhoneCountry(e.target.value)} disabled={busy}>
-                        {phoneCountries.map(({ code, name, callingCode }) => (
-                          <option key={code} value={code}>{name} ({callingCode})</option>
-                        ))}
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
                       <Label htmlFor="phone">Téléphone</Label>
-                      <Input id="phone" type="tel" required autoComplete="tel" value={phone} maxLength={64} onChange={(e) => setPhone(e.target.value)}
-                        placeholder={phoneCountry === "CI" ? "07 00 00 00 00" : "Numéro de téléphone"} aria-describedby="phone-hint" />
-                      <p id="phone-hint" className="text-xs text-muted-foreground">Saisissez votre numéro national ou collez le numéro complet avec son indicatif.</p>
+                      <div className="flex items-center gap-2 rounded-xl border border-input bg-card px-2 py-1 focus-within:ring-2 focus-within:ring-ring">
+                        <div className="relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-muted px-2 text-sm font-semibold">
+                          {hasInternationalPrefix ? <Globe aria-hidden="true" className="size-4" /> : (
+                            <><span aria-hidden="true">{flag}</span><span aria-hidden="true">{selectedCountry.callingCode}</span></>
+                          )}
+                          <ChevronDown aria-hidden="true" className="size-3" />
+                          <select aria-label="Indicatif du téléphone" value={phoneCountry} onChange={(e) => setPhoneCountry(e.target.value)}
+                            disabled={busy} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                            {phoneCountries.map(({ code, name, callingCode }) => (
+                              <option key={code} value={code}>{name} ({callingCode})</option>
+                            ))}
+                          </select>
+                        </div>
+                        <Input id="phone" type="tel" required autoComplete="tel" value={phone} maxLength={64}
+                          onChange={(e) => setPhone(e.target.value)} disabled={busy}
+                          placeholder={phoneCountry === "CI" ? "07 00 00 00 00" : "Numéro local"} aria-describedby="phone-hint"
+                          className="min-w-0 border-0 bg-transparent px-1 focus-visible:ring-0" />
+                      </div>
+                      <p id="phone-hint" className="sr-only">Choisissez un indicatif pour saisir un numéro local, ou collez le numéro complet.</p>
                     </div>
                     {phoneProof ? <p className="text-sm">Vérifiez votre numéro par WhatsApp pour demander un reversement vers ce numéro.</p> : null}
                     {tab === "login" && channels?.email && !phoneProof ? (
