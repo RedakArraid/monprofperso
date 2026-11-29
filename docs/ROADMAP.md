@@ -1,4 +1,9 @@
-# Roadmap, Mon Prof Perso
+# Roadmap, état historique du 24 juin 2026
+
+Les phases ci-dessous retracent le prototype de juin 2026. Pour suivre l’état
+de la livraison, voir [la checklist de publication](SECURITY-RELEASE.md) et le
+[guide d’exploitation](PRODUCTION-OPERATIONS.md). Le contrat actuel de
+l’authentification et du paiement est décrit dans [CLAUDE.md](../CLAUDE.md).
 
 Feuille de route depuis le **prototype démo** vers une **mise en production**.
 État au 2026-06-24 : 3 cibles synchronisées (Android, iOS, backend) sur une API

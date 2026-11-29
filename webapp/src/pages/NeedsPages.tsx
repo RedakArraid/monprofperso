@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, apiBase, tokenStore } from "@/lib/api";
+import { api, apiBase, webSessionHeaders } from "@/lib/api";
 import { fallback } from "@/lib/fallback";
 import { fcfa, needStatusLabel } from "@/lib/utils";
 import { useLive } from "@/hooks/useLive";
@@ -32,9 +32,8 @@ type Need = {
 };
 
 async function openOwnDocument(needId: number, fileName: string) {
-  const t = tokenStore.get();
   const res = await fetch(`${apiBase()}/api/needs/${needId}/document`, {
-    headers: t ? { Authorization: `Bearer ${t}` } : {},
+    credentials: "include", headers: webSessionHeaders,
   });
   if (!res.ok) throw new Error("Téléchargement du document impossible.");
   const blob = await res.blob();

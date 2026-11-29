@@ -2,6 +2,10 @@ import Foundation
 import Security
 import Combine
 
+extension Notification.Name {
+    static let sessionNeedsLogin = Notification.Name("mpp.sessionNeedsLogin")
+}
+
 /// URL de base de l'API MonProfPerso commune (mêmes endpoints que côté Android).
 enum ApiConfig {
     /// Renseignée par API_BASE_URL dans project.yml, ou par la configuration Xcode.
@@ -25,7 +29,7 @@ enum TokenStore {
     private struct Session: Codable { let token: String; let user: UserDTO }
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "\(Bundle.main.bundleIdentifier ?? "ci.monprofperso.app").session.\(ApiConfig.baseURL.host ?? "")",
+         kSecAttrService as String: "\(Bundle.main.bundleIdentifier ?? "com.monprofperso.app").session.\(ApiConfig.baseURL.host ?? "")",
          kSecAttrAccount as String: "current-user"]
     }
     private static var saved: Session? {
@@ -261,7 +265,7 @@ struct TeacherRequestDTO: Codable, Identifiable {
     let courseId: Int?
     let needId: Int?
     let initials, accent, name, ago: String
-    let price: Int
+    let price: Int?
     let student, subject, slot, format: String?
     let netHourly: Int?
     let frequency, duration, startDate: String?
@@ -479,7 +483,8 @@ struct ApiClient {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 25
-        if let token = TokenStore.token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let token = TokenStore.token
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let json = json {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: json)
@@ -488,12 +493,27 @@ struct ApiClient {
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             struct ErrorBody: Decodable { let error, message: String? }
             let failure = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            if let token, !path.hasPrefix("api/auth/"), http.statusCode == 401 || failure?.error == "reauthentication_required" {
+                await MainActor.run {
+                    if TokenStore.token == token {
+                        NotificationCenter.default.post(name: .sessionNeedsLogin, object: nil)
+                    }
+                }
+            }
             if http.statusCode == 409, let code = failure?.error, ["consent_required", "consent_version_changed"].contains(code) {
                 throw ApiError.legalConsent(code, failure?.message)
             }
             throw ApiError.badStatus(http.statusCode, failure?.message)
         }
         return data
+    }
+
+    func revokeSession(token: String) async {
+        guard let url = try? Self.makeURL(base: ApiConfig.baseURL, path: "api/auth/logout") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try? await session.data(for: request)
     }
 
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
@@ -772,73 +792,6 @@ struct ApiClient {
     }
 }
 
-// MARK: - Données de repli (identiques à la maquette) si l'API est injoignable
-
-enum Fallback {
-    static let teachers: [TeacherDTO] = [
-        .init(id: 1, initials: "KN", name: "Koffi N'Guessan", subjects: "Maths · Physique-Chimie · 8 ans d'exp.", rating: 4.9, reviews_count: 128, location: "Cocody", price_per_hour: 4000, distance_km: 2.4, accent: "green", verified: true, special_bepc: true, formats: ["home","online"], experience: nil, students: nil, bac_success: nil, bio: nil, levels: nil, programs: nil, negotiable: nil, reviews: nil),
-        .init(id: 2, initials: "ID", name: "Ibrahim Diallo", subjects: "Maths · Statistiques · 5 ans d'exp.", rating: 4.7, reviews_count: 210, location: "Yopougon", price_per_hour: 3000, distance_km: 5.1, accent: "orange", verified: true, special_bepc: false, formats: ["home","online"], experience: nil, students: nil, bac_success: nil, bio: nil, levels: nil, programs: nil, negotiable: nil, reviews: nil),
-        .init(id: 3, initials: "AY", name: "Adjoua Yao", subjects: "Maths · SVT · 6 ans d'exp.", rating: 4.9, reviews_count: 88, location: "Cocody", price_per_hour: 4000, distance_km: 1.8, accent: "green", verified: true, special_bepc: false, formats: ["home"], experience: nil, students: nil, bac_success: nil, bio: nil, levels: nil, programs: nil, negotiable: nil, reviews: nil),
-    ]
-}
-
-extension Fallback {
-    static let subjects: [SubjectDTO] = [
-        .init(slug: "maths", name: "Maths", icon: "function", accent: "green"),
-        .init(slug: "physique", name: "Physique", icon: "atom", accent: "orange"),
-        .init(slug: "francais", name: "Français", icon: "book", accent: "green"),
-        .init(slug: "anglais", name: "Anglais", icon: "translate", accent: "orange"),
-        .init(slug: "svt", name: "SVT", icon: "leaf", accent: "orange"),
-        .init(slug: "philo", name: "Philo", icon: "brain", accent: "green"),
-        .init(slug: "histgeo", name: "Hist-Géo", icon: "globe", accent: "green"),
-        .init(slug: "plus", name: "Plus", icon: "more", accent: "orange"),
-    ]
-    static let teacherDashboard = TeacherDashboardDTO(
-        name: "Koffi N'Guessan", revenue: 184000, trend: "+12%",
-        stats: [.init(value: "14", label: "cours / semaine"), .init(value: "4,9", label: "note moyenne"), .init(value: "3", label: "nouveaux élèves")],
-        pendingRequests: 3, negotiable: false, needsConfirmed: true, profileCompletion: nil)
-    static let teacherRequests: [TeacherRequestDTO] = [
-        .init(courseId: 1, needId: 1, initials: "CO", accent: "green", name: "Cocody Angré", ago: "nouveau", price: 8500, student: "Kouadio · 3eme", subject: "Maths", slot: "Cocody Angré", format: "À domicile", netHourly: 4250, frequency: "1 fois/sem", duration: "2h00", startDate: nil, isOpportunity: true, availabilityWeek: true, availabilityWeekend: false, availabilityHolidays: false, hasCat: true, hasDog: false, lat: 5.3895, lng: -3.958),
-    ]
-    static let teacherEarnings = TeacherEarningsDTO(
-        total: 184000, trend: "+12%",
-        weeks: [.init(label: "S1", f: 0.48), .init(label: "S2", f: 0.66), .init(label: "S3", f: 0.58), .init(label: "S4", f: 0.88)],
-        stats: [.init(value: "38", label: "cours donnés"), .init(value: "52 h", label: "enseignées"), .init(value: "3 800", label: "F / h moyen")],
-        payouts: [.init(provider: "Retrait Wave", date: "15 juin", amount: 60000, color: "wave"),
-                  .init(provider: "Retrait Orange Money", date: "1 juin", amount: 80000, color: "orange")])
-    static let resources: [ResourceDTO] = [
-        .init(id: 1, type: "course", subject_slug: "maths", level: "3eme", program: "standard", title: "Fiche, Théorème de Thalès", description: "Rappels de cours et exemples corrigés.", file_name: nil, mime_type: nil, size_bytes: nil, created_at: nil),
-        .init(id: 2, type: "exercise", subject_slug: "physique", level: "2nde", program: "standard", title: "Série d'exercices, Optique", description: "10 exercices progressifs avec corrigés.", file_name: nil, mime_type: nil, size_bytes: nil, created_at: nil),
-        .init(id: 3, type: "homework", subject_slug: "francais", level: "1ere", program: "francais", title: "Devoir, Commentaire de texte", description: "Sujet type BAC à rendre.", file_name: nil, mime_type: nil, size_bytes: nil, created_at: nil),
-    ]
-    static let courses: [CourseDTO] = [
-        .init(id: 1, teacher_name: "Koffi N'Guessan", subject: "Maths", level: "3ᵉ", day_label: "SAM", day_num: "22", time: "16h00", duration: "1h30", format: "home", location: "À domicile, Cocody", price: 6000, status: "upcoming", badge: "Dans 2 jours", negotiable: nil, proposed_price: nil, proposed_frequency: nil, counter_price: nil, counter_frequency: nil, negotiation_status: nil, payment_status: nil, accepted: false, starts_at: nil, duration_minutes: nil),
-        .init(id: 2, teacher_name: "Mariam Touré", subject: "Anglais", level: "3ᵉ", day_label: "LUN", day_num: "24", time: "17h00", duration: "1h", format: "online", location: nil, price: 4500, status: "upcoming", badge: nil, negotiable: nil, proposed_price: nil, proposed_frequency: nil, counter_price: nil, counter_frequency: nil, negotiation_status: nil, payment_status: nil, accepted: false, starts_at: nil, duration_minutes: nil),
-        .init(id: 3, teacher_name: "Koffi N'Guessan", subject: "Maths", level: "3ᵉ", day_label: "VEN", day_num: "14", time: "15h00", duration: "1h30", format: "home", location: "À domicile, Cocody", price: 6000, status: "done", badge: nil, negotiable: nil, proposed_price: nil, proposed_frequency: nil, counter_price: nil, counter_frequency: nil, negotiation_status: nil, payment_status: nil, accepted: false, starts_at: nil, duration_minutes: nil),
-    ]
-    static let groups: [GroupDTO] = [
-        .init(id: 1, tag: "PRÉPA BAC", tag_accent: "orange", price: 2000, title: "Maths & Physique-Chimie", detail: "Terminale D · 8 semaines · Sam & Dim", teacher_initials: "KN", teacher_name: "Koffi N'Guessan", teacher_accent: "green", enrolled: 9, capacity: 12, places_left: 3, kind: "regular", start_date: nil, end_date: nil),
-        .init(id: 2, tag: "PRÉPA BEPC", tag_accent: "green", price: 1500, title: "Maths intensif", detail: "3ᵉ · 6 semaines · Mer & Sam", teacher_initials: "ID", teacher_name: "Ibrahim Diallo", teacher_accent: "orange", enrolled: 6, capacity: 10, places_left: 4, kind: "regular", start_date: nil, end_date: nil),
-        .init(id: 3, tag: "VACANCES", tag_accent: "green", price: 1500, title: "Stage de Français", detail: "Collège · 2 semaines · Lun → Ven", teacher_initials: nil, teacher_name: nil, teacher_accent: "green", enrolled: nil, capacity: nil, places_left: nil, kind: "stage", start_date: "2026-08-03", end_date: "2026-08-14"),
-    ]
-    static let progress = ProgressDTO(
-        student: "Kouadio, 3ᵉ", average: "13,2", trend: "+1,4",
-        goal: "Objectif BEPC : 14/20, vous y êtes presque !",
-        subjects: [
-            .init(subject: "Mathématiques", grade: "14/20", fraction: 0.70, warn: false),
-            .init(subject: "Physique-Chimie", grade: "12/20", fraction: 0.60, warn: false),
-            .init(subject: "Français", grade: "15/20", fraction: 0.75, warn: false),
-            .init(subject: "Anglais", grade: "11/20", fraction: 0.55, warn: true),
-        ])
-    static let teacherDetail = TeacherDTO(
-        id: 1, initials: "KN", name: "Koffi N'Guessan", subjects: "Maths · Physique-Chimie", rating: 4.9, reviews_count: 128,
-        location: "Cocody", price_per_hour: 4000, distance_km: 2.4, accent: "green", verified: true, special_bepc: true,
-        formats: ["home", "online"], experience: "8 ans", students: "340+", bac_success: "94%",
-        bio: "Professeur certifié, ancien du Lycée Classique d'Abidjan. J'accompagne les élèves de la 3ᵉ à la Terminale avec une méthode claire, des fiches et beaucoup d'exercices types examen. Patient et à l'écoute.",
-        levels: ["Collège", "Lycée", "Prépa BEPC", "Prépa BAC"], programs: ["standard"], negotiable: false,
-        reviews: [.init(author_initials: "FB", author_name: "Fatou B.", rating: 5, time_ago: "il y a 2 semaines", text: "Ma fille est passée de 9 à 14 en maths en un trimestre. Très pédagogue et toujours ponctuel. Je recommande vivement !")])
-}
-
 /// Store partagé : liste des professeurs.
 @MainActor
 final class TeachersStore: ObservableObject {
@@ -883,15 +836,6 @@ final class CoursesStore: ObservableObject {
         defer { loading = false }
         do { courses = try await ApiClient.shared.courses(); error = nil }
         catch { courses = []; self.error = error.localizedDescription }
-    }
-}
-
-/// Store : suivi des progrès.
-@MainActor
-final class ProgressStore: ObservableObject {
-    @Published var data: ProgressDTO = Fallback.progress
-    func load() async {
-        if let p = try? await ApiClient.shared.progress() { data = p }
     }
 }
 

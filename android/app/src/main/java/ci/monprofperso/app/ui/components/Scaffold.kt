@@ -10,7 +10,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
@@ -51,7 +51,7 @@ enum class NavTab(val label: String, val icon: ImageVector) {
     Accueil("Accueil", Icons.Filled.Home),
     Recherche("Recherche", Icons.Filled.Search),
     Cours("Cours", Icons.Filled.CalendarMonth),
-    Progres("Progrès", Icons.Filled.ShowChart),
+    Progres("Progrès", Icons.AutoMirrored.Filled.ShowChart),
     Profil("Profil", Icons.Outlined.Person),
 }
 

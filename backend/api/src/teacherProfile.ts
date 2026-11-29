@@ -1,7 +1,7 @@
 import type { Router } from "express";
 import type { PoolClient } from "pg";
 import { pool } from "./db";
-import { putFile, removeFile } from "./storage";
+import { putFile, finalizePrivateUploads } from "./storage";
 import {
   ValidationError,
   optionalString,
@@ -34,7 +34,7 @@ async function storeUpload(
   }
   const buffer = Buffer.from(contentBase64, "base64");
   if (buffer.length > 8_000_000) throw new ValidationError("file", "fichier trop volumineux (max 8 Mo)");
-  const storageKey = await putFile(buffer, mimeType, fileName, prefix);
+  const storageKey = await putFile(buffer, mimeType, fileName, prefix, true);
   return { storageKey, content: storageKey ? null : buffer };
 }
 
@@ -105,16 +105,19 @@ async function upsertApplicationDocs(
 ) {
   const teacherId = teacher.id;
   const existing = (await client.query(
-    "SELECT id FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1",
+    `SELECT id,id_card_storage_key,diploma_storage_key,photo_storage_key
+       FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
     [teacherId],
   )).rows[0];
 
   const sets: string[] = [];
   const vals: any[] = [];
   let i = 1;
+  const replaced: string[] = [];
 
   const addFile = (prefix: string, file: typeof files.idCard, defaultName: string, defaultMime: string) => {
     if (!file?.storageKey && !file?.content) return;
+    if (existing?.[`${prefix}_storage_key`]) replaced.push(existing[`${prefix}_storage_key`]);
     sets.push(
       `${prefix}_file_name=$${i++}`, `${prefix}_mime_type=$${i++}`,
       `${prefix}_storage_key=$${i++}`, `${prefix}_content=$${i++}`,
@@ -131,6 +134,10 @@ async function upsertApplicationDocs(
     await client.query(
       `UPDATE teacher_applications SET ${sets.join(", ")} WHERE id=$${i}`,
       [...vals, existing.id],
+    );
+    if (replaced.length) await client.query(
+      `INSERT INTO storage_deletion_queue(storage_key)
+       SELECT unnest($1::text[]) ON CONFLICT(storage_key) DO NOTHING`, [replaced],
     );
     return;
   }
@@ -244,14 +251,13 @@ export function registerTeacherProfileRoutes(api: Router, deps: Deps) {
       const teacher = (await client.query("SELECT * FROM teachers WHERE id=$1", [teacherId])).rows[0];
       if (!teacher) throw new Error("teacher_not_found");
       await upsertApplicationDocs(client, teacher, userId, files);
+      await finalizePrivateUploads(client, [idCard.storageKey, diploma.storageKey, photo.storageKey]);
       const updated = await loadTeacherBundle(teacherId, client);
       if (!updated) throw new Error("teacher_not_found");
       await client.query("COMMIT");
       res.json(profilePayload(updated.teacher, updated.app, updated.email));
     } catch (e) {
       await client.query("ROLLBACK");
-      // Aucun lien en base ne référence ces nouveaux objets après le rollback.
-      await Promise.all([idCard.storageKey, diploma.storageKey, photo.storageKey].map(removeFile));
       throw e;
     } finally {
       client.release();

@@ -4,7 +4,7 @@ import { AppShell, ContentCard, PageStack, SectionHeading, OfflineBanner } from 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, apiBase, ApiError, tokenStore } from "@/lib/api";
+import { api, apiBase, ApiError, webSessionHeaders } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCapabilities } from "@/lib/capabilities";
 import { useLive } from "@/hooks/useLive";
@@ -69,7 +69,7 @@ export function AccountSettingsPage() {
   async function downloadDocument(document: ExportDocument) {
     setBusy(document.path); setError("");
     try {
-      const response = await fetch(apiBase() + document.path, { cache: "no-store", headers: { Authorization: `Bearer ${tokenStore.get() || ""}` } });
+      const response = await fetch(apiBase() + document.path, { cache: "no-store", credentials: "include", headers: webSessionHeaders });
       if (!response.ok) throw new Error("Ce document n’a pas pu être téléchargé. Reconnectez-vous ou contactez le support si le problème persiste.");
       download(await response.blob(), document.name);
     } catch (ex) { setError(ex instanceof Error ? ex.message : "Téléchargement impossible"); }

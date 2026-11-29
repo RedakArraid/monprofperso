@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import { rateLimit } from "express-rate-limit";
 import { applyMigrations } from "./migrations";
 import { api } from "./routes";
 import { pool, waitForDb } from "./db";
@@ -9,18 +10,24 @@ import { handlePaystackWebhook, validatePaymentConfiguration } from "./payments"
 import { bootstrapProductionAdmin } from "./adminBootstrap";
 import { productionReadiness, limitPublicForms } from "./production";
 import { startOperationsWorker } from "./jobs";
+import { isAllowedWebOrigin } from "./auth";
 
 const app = express();
 validatePaymentConfiguration();
 app.disable("x-powered-by");
 if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY.split(",").map((v) => v.trim()));
-const allowedOrigins = new Set((process.env.CORS_ALLOWED_ORIGINS || process.env.PUBLIC_WEB_URL || "")
-  .split(",").map((origin) => origin.trim()).filter(Boolean));
-app.use(cors({ origin(origin, callback) {
-  callback(null, !origin || process.env.NODE_ENV !== "production" || allowedOrigins.has(origin));
+app.use(cors({ credentials: true, origin(origin, callback) {
+  callback(null, Boolean(origin && isAllowedWebOrigin(origin)));
 } }));
 app.use((_req, res, next) => { res.setHeader("X-Content-Type-Options", "nosniff"); next(); });
 app.use(requestLogger);
+app.use("/api", rateLimit({
+  windowMs: 60_000,
+  limit: 600,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "rate_limited", message: "Trop de requêtes. Réessayez dans un instant." },
+}));
 app.use(limitPublicForms);
 
 // Webhook Paystack : corps brut pour vérification HMAC SHA512.

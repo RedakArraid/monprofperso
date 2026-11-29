@@ -60,7 +60,9 @@
 
   // --- Lien connexion / Mon espace si session utilisateur ---
   var authLink = document.getElementById("authLink");
-  if (authLink && localStorage.getItem("mpp_user_jwt")) {
+  localStorage.removeItem("mpp_user_jwt");
+  localStorage.removeItem("mpp_admin_jwt");
+  if (authLink && localStorage.getItem("mpp_web_session")) {
     authLink.textContent = "Mon espace";
     authLink.href = "espace/";
     authLink.classList.remove("btn-ghost");

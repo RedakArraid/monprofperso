@@ -11,6 +11,7 @@ const express=require('express');
 const {pool}=require('../dist/db.js');
 const {optionalAuth,signJwt}=require('../dist/auth.js');
 const {accountRouter,processStorageDeletions}=require('../dist/account.js');
+const {api}=require('../dist/routes.js');
 const {errorHandler}=require('../dist/http.js');
 const ids=[],teacherIds=[],courseIds=[];
 let server,base,sequence=0;
@@ -34,7 +35,7 @@ async function call(path,who,method='GET',body) {
   return {status:response.status,body:await response.json(),headers:response.headers};
 }
 before(async()=>{
-  const app=express();app.use(express.json());app.use(optionalAuth);app.use(accountRouter);app.use(errorHandler);
+  const app=express();app.use(express.json());app.use('/api',api);app.use(optionalAuth);app.use(accountRouter);app.use(errorHandler);
   server=http.createServer(app);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;
 });
 after(async()=>{
@@ -60,6 +61,19 @@ test('compte : export privé, aucune identité choisie par le client, re-auth r�
   const forbidden=await call('/account/deletion-request',{token},'POST',{confirmation:'SUPPRIMER'});
   assert.equal(forbidden.status,403);assert.equal(forbidden.body.error,'reauthentication_required');
   assert.equal((await call('/account/export',{token})).status,403);
+});
+test('admin : un accès en lecture reste possible mais les écritures exigent une preuve récente',async()=>{
+  const admin=await user('admin');
+  const payload=JSON.parse(Buffer.from(admin.token.split('.')[1],'base64url').toString());
+  payload.iat-=1000;payload.auth_time-=1000;
+  const signed=admin.token.split('.')[0]+'.'+Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const stale={token:signed+'.'+crypto.createHmac('sha256',process.env.JWT_SECRET).update(signed).digest('base64url')};
+  assert.equal((await call('/api/admin/otp-settings',stale)).status,200);
+  for (const [method,path] of [['PUT','/otp-settings'],['POST','/otp-settings/test'],['PUT','/settings']]) {
+    const denied=await call('/api/admin'+path,stale,method,{});
+    assert.equal(denied.status,403);
+    assert.equal(denied.body.error,'reauthentication_required');
+  }
 });
 test('compte : fermeture immédiate, enfants/pièces retirés et ancien JWT révoqué',async()=>{
   const owner=await user();

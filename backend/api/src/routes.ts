@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { pool } from "./db";
-import { ValidationError, optionalString, optionalPhone, optionalEmail, optionalEnum, optionalNumber, requiredString, requiredEnum } from "./validate";
-import { optionalAuth, currentUserId, requireAuth, requireTeacher, requireAdmin, isDemoMode, AuthError } from "./auth";
+import { ValidationError, optionalString, optionalPhone, optionalEnum, optionalNumber, requiredString, requiredEnum } from "./validate";
+import { optionalAuth, currentUserId, requireAuth, requireTeacher, requireAdmin, requireRecentAuth, isDemoMode, AuthError } from "./auth";
 import { registerAuthRoutes } from "./authRoutes";
 import { accountRouter } from "./account";
 import { productionRouter, launchGate, invalidateReadiness } from "./production";
@@ -12,13 +12,7 @@ import { registerNeedsRoutes, registerAdminNeedsRoutes, parseDurationHours } fro
 import { registerCourseLifecycleRoutes, progressForUser } from "./courseLifecycle";
 import { registerFinanceRoutes, teacherEarnings } from "./finance";
 import { actorFromResponse, assertSlotFree, courseEvent, dateLabels, futureDate, requireOnlineEnabled, snapshotCommission, inTransaction, lockCourse } from "./courseOperations";
-import {
-  loadOtpSettings,
-  maskOtpSettings,
-  mergeOtpSettingsBody,
-  saveOtpSettings,
-  runOtpIntegrationTest,
-} from "./otp";
+import { registerOtpAdminRoutes } from "./otpAdminRoutes";
 import {
   initiateMobileCharge,
   submitPaymentOtp,
@@ -34,8 +28,6 @@ api.use(optionalAuth);
 api.use(productionRouter);
 api.use(launchGate);
 api.use(accountRouter);
-
-const OTP_CHANNELS = ["whatsapp", "email"] as const;
 
 const wrap = (fn: (req: any, res: any) => Promise<void>) => (req: any, res: any) =>
   fn(req, res).catch((e: any) => {
@@ -614,6 +606,10 @@ registerTeacherProfileRoutes(api, { wrap, currentTeacherId, currentUserId });
 // ============================================================================ *
 const admin = Router();
 admin.use(requireAdmin);
+admin.use((req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
+  requireRecentAuth(req, res, next);
+});
 registerCourseLifecycleRoutes(api, admin);
 registerFinanceRoutes(api, admin);
 
@@ -878,44 +874,7 @@ admin.put("/settings", wrap(async (req, res) => {
   res.json(out);
 }));
 
-// --- OTP : WhatsApp (OpenWA) + e-mail (SMTP) ---
-admin.get("/otp-settings", wrap(async (_req, res) => {
-  res.json(maskOtpSettings(await loadOtpSettings()));
-}));
-
-admin.put("/otp-settings", wrap(async (req, res) => {
-  const current = await loadOtpSettings();
-  const updates = mergeOtpSettingsBody(req.body ?? {}, current);
-  await saveOtpSettings(updates, currentUserId(res));
-  res.json(maskOtpSettings(await loadOtpSettings()));
-}));
-
-admin.post("/otp-settings/test", wrap(async (req, res) => {
-  const b = req.body ?? {};
-  const channel = optionalEnum(b, "channel", OTP_CHANNELS);
-  if (!channel) throw new ValidationError("channel", "channel requis (whatsapp ou email)");
-  const phone = optionalPhone(b);
-  const email = optionalEmail(b);
-  const formSettings =
-    b.settings && typeof b.settings === "object" && !Array.isArray(b.settings)
-      ? (b.settings as Record<string, unknown>)
-      : undefined;
-  try {
-    const result = await runOtpIntegrationTest({
-      channel: channel as "whatsapp" | "email",
-      phone,
-      email,
-      formSettings,
-    });
-    res.json(result);
-  } catch (e: any) {
-    if (e instanceof ValidationError || e instanceof PaymentUnavailableError) throw e;
-    res.status(502).json({
-      error: "provider_error",
-      message: String(e?.message ?? "échec de l'envoi de test").slice(0, 300),
-    });
-  }
-}));
+registerOtpAdminRoutes(admin, wrap);
 
 // --- Professeurs : création / modification / suppression ---
 // Champs texte ; `subjects` est une chaîne libre (« Maths · Physique »),

@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 
@@ -18,6 +19,7 @@ const express = require('express');
 const { pool } = require('../dist/db.js');
 const { optionalAuth, requireAuth, requireAdmin, requireTeacher, signJwt } = require('../dist/auth.js');
 const { registerAuthRoutes } = require('../dist/authRoutes.js');
+const { runOtpIntegrationTest, testSmtp } = require('../dist/otp.js');
 const nonce = String(Date.now()).slice(-7);
 const phones = [];
 let sequence = 0;
@@ -27,6 +29,7 @@ let provider;
 let server;
 let base;
 let providerFails = false;
+let providerStalls = false;
 
 async function listen(srv) {
   await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(0, '127.0.0.1', resolve); });
@@ -59,8 +62,14 @@ before(async () => {
   provider = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
+    if (providerStalls) return;
     if (providerFails) { res.writeHead(503).end('{}'); return; }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body.text === 'Test Mon Prof Perso — intégration WhatsApp OK.') {
+      assert.equal(req.url, '/api/sessions/auth-test/messages/send-text');
+      res.writeHead(200).end('{}');
+      return;
+    }
     const match = body.text.match(/: (\d{6})\./);
     if (!match) { res.writeHead(400).end('{}'); return; }
     codes.set('+' + body.chatId.replace('@c.us', ''), match[1]);
@@ -97,6 +106,77 @@ test('auth réelle : login admin sans OTP ne délivre aucune session', async () 
   const verified = await call('/auth/verify-otp', { challengeId: challenge.challengeId, code: challenge.code });
   assert.equal(verified.status, 200);
   assert.equal((await call('/admin', undefined, verified.body.token, 'GET')).status, 200);
+});
+
+test('auth réelle : plafond sur 24 heures indépendant du délai court', async () => {
+  const user = await fixture();
+  const first = await initiate(user);
+  await pool.query('UPDATE auth_challenges SET created_at=now()-interval \'2 hours\' WHERE id=$1', [first.challengeId]);
+  await pool.query(`INSERT INTO auth_challenges(id,phone,user_id,purpose,channel,destination,code_hash,expires_at,client_ip_hash,created_at)
+    SELECT gen_random_uuid(),$1,$2,'login','whatsapp',$1,'fixture',now(), 'fixture', now() - interval '3 hours'
+      FROM generate_series(1,9)`, [user.phone, user.id]);
+  const denied = await call('/auth/login', { phone: user.phone });
+  assert.equal(denied.status, 429);
+  assert.equal(denied.body.error, 'otp_rate_limited');
+  assert.ok(Number(denied.retryAfter) > 20 * 3600);
+});
+
+test('web : cookie HttpOnly, origine contrôlée et révocation après déconnexion', async () => {
+  const user = await fixture();
+  const challenge = await initiate(user);
+  const body = JSON.stringify({ challengeId: challenge.challengeId, code: challenge.code });
+  const headers = { 'Content-Type': 'application/json', 'X-MPP-Web-Client': '1' };
+  const denied = await fetch(base+'/auth/verify-otp', { method: 'POST', headers: { ...headers, Origin: 'https://unrelated.example' }, body });
+  assert.equal(denied.status, 403);
+  const verified = await fetch(base+'/auth/verify-otp', { method: 'POST', headers: { ...headers, Origin: base }, body });
+  assert.equal(verified.status, 200);
+  assert.deepEqual(Object.keys(await verified.json()).sort(), ['demo','session','user','verified']);
+  const cookie = verified.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Strict/);
+  const authenticated = { ...headers, Cookie: cookie.split(';')[0], Origin: base };
+  assert.equal((await fetch(base+'/private', { headers: authenticated })).status, 200);
+  assert.equal((await fetch(base+'/auth/logout', { method: 'POST', headers: authenticated })).status, 204);
+  assert.equal((await fetch(base+'/private', { headers: authenticated })).status, 401);
+});
+
+test('OTP : le test administrateur utilise la passerelle et la session configurées sur le serveur', async () => {
+  const result = await runOtpIntegrationTest({
+    channel: 'whatsapp', phone: '+2250758421903',
+    formSettings: { otp_whatsapp_base_url: 'https://example.invalid', otp_whatsapp_session_id: 'non-configuree' },
+  });
+  assert.equal(result.ok, true);
+});
+
+test('OTP : les fournisseurs bloqués sont interrompus sans livrer le challenge', { timeout: 23_000 }, async () => {
+  const user = await fixture();
+  const sockets = new Set();
+  const smtp = net.createServer(socket => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    socket.resume();
+    socket.write('220 localhost test SMTP\r\n');
+  });
+  await listen(smtp);
+  providerStalls = true;
+  try {
+    await Promise.all([
+      assert.rejects(testSmtp({ otp_smtp_host:'127.0.0.1', otp_smtp_port:String(smtp.address().port),
+        otp_smtp_from:'test@example.invalid', otp_smtp_user:'' }, 'recipient@example.invalid'), /Délai d’envoi SMTP dépassé/),
+      (async () => {
+        const result = await call('/auth/login', { phone: user.phone });
+        assert.equal(result.status, 503);
+        assert.equal(result.body.error, 'otp_delivery_failed');
+        const { rows: [row] } = await pool.query('SELECT delivered_at,consumed_at FROM auth_challenges WHERE phone=$1', [user.phone]);
+        assert.equal(row.delivered_at, null);
+        assert.ok(row.consumed_at);
+      })(),
+    ]);
+  } finally {
+    providerStalls = false;
+    for (const socket of sockets) socket.destroy();
+    await new Promise(resolve => smtp.close(resolve));
+  }
 });
 
 test('auth réelle : les champs libres téléphone/e-mail ne changent pas le compte du challenge', async () => {

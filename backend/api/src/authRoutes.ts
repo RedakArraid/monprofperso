@@ -1,6 +1,7 @@
 import type { Router, Request, Response, NextFunction } from "express";
 import { pool } from "./db";
-import { AuthError, isDemoMode, normalizeAuthPhone, signJwt } from "./auth";
+import { AuthError, isDemoMode, normalizeAuthPhone, signJwt, usesWebSession, isAllowedWebOrigin,
+  SESSION_COOKIE, sessionCookieOptions, requestToken, revokeSession } from "./auth";
 import { ValidationError, optionalEmail, optionalEnum, optionalPhone, optionalString, requiredString } from "./validate";
 import { validateConsentVersion } from "./consent";
 import {
@@ -14,6 +15,10 @@ const CHANNELS = ["whatsapp", "email"] as const;
 const wrap = (handler: (req: Request, res: Response) => Promise<void>) =>
   (req: Request, res: Response, next: NextFunction) => {
     res.setHeader("Cache-Control", "no-store");
+    if (req.method === "POST" && usesWebSession(req) && !isAllowedWebOrigin(req.header("origin") ?? "")) {
+      res.status(403).json({ error: "web_origin_not_allowed" });
+      return;
+    }
     handler(req, res).catch((error: unknown) => {
       if (error instanceof ValidationError) {
         res.status(400).json({ error: "validation_error", field: error.field, message: error.message });
@@ -37,8 +42,14 @@ function clientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || "unknown";
 }
 
-function session(res: Response, user: any): void {
-  res.status(200).json({ token: signJwt(user.id, user.role), user, verified: true, demo: isDemoMode() });
+function session(req: Request, res: Response, user: any): void {
+  const token = signJwt(user.id, user.role);
+  if (usesWebSession(req)) {
+    res.cookie(SESSION_COOKIE, token, { ...sessionCookieOptions(), maxAge: 86_400_000 });
+    res.status(200).json({ session: true, user, verified: true, demo: isDemoMode() });
+    return;
+  }
+  res.status(200).json({ token, user, verified: true, demo: isDemoMode() });
 }
 
 async function demoLogin(phone: string): Promise<any> {
@@ -56,7 +67,7 @@ export function registerAuthRoutes(api: Router): void {
 
   api.post("/auth/login", wrap(async (req, res) => {
     const phone = phoneFrom(req.body);
-    if (isDemoMode()) { session(res, await demoLogin(phone)); return; }
+    if (isDemoMode()) { session(req, res, await demoLogin(phone)); return; }
     const channel = optionalEnum(req.body, "channel", CHANNELS) as OtpChannel | undefined;
     const challenge = await beginLoginChallenge({ phone, channel, email: optionalEmail(req.body), ip: clientIp(req) });
     res.status(202).json(challenge);
@@ -82,7 +93,7 @@ export function registerAuthRoutes(api: Router): void {
          VALUES ($1,$2,$3,$4,$5,now(),$6,$7) ON CONFLICT (phone) DO NOTHING RETURNING *`,
         [fullName,phone,role,initials,consentVersion,parentalConsent,registration.email ?? null],
       );
-      session(res, inserted.rows[0] ?? await demoLogin(phone));
+      session(req, res, inserted.rows[0] ?? await demoLogin(phone));
       return;
     }
     const channel = (optionalEnum(b, "channel", CHANNELS) ?? "whatsapp") as OtpChannel;
@@ -110,11 +121,17 @@ export function registerAuthRoutes(api: Router): void {
   api.post("/auth/verify-otp", wrap(async (req, res) => {
     const challengeId = optionalString(req.body, "challengeId", { max: 36 });
     // Compatibilité des outils de démo locaux ; ce chemin n'est jamais disponible en production.
-    if (isDemoMode() && !challengeId) { session(res, await demoLogin(phoneFrom(req.body))); return; }
+    if (isDemoMode() && !challengeId) { session(req, res, await demoLogin(phoneFrom(req.body))); return; }
     if (!challengeId) throw new ValidationError("challengeId", "identifiant de vérification requis");
     const code = requiredString(req.body, "code", { max: 6 });
     // Ni phone ni email fournis dans cette requête ne peuvent remplacer le compte fixé par le challenge.
     const user = await verifyChallenge(challengeId, code);
-    session(res, user);
+    session(req, res, user);
+  }));
+
+  api.post("/auth/logout", wrap(async (req, res) => {
+    await revokeSession(requestToken(req));
+    if (usesWebSession(req)) res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+    res.sendStatus(204);
   }));
 }

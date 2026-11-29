@@ -75,6 +75,12 @@ object Routes {
 fun MonProfPersoNavGraph() {
     val nav = rememberNavController()
     val actions = NavActions(nav)
+    androidx.compose.runtime.LaunchedEffect(ci.monprofperso.app.data.AppState.sessionNeedsLogin) {
+        if (ci.monprofperso.app.data.AppState.sessionNeedsLogin) {
+            actions.go(Routes.Login)
+            ci.monprofperso.app.data.AppState.sessionNeedsLogin = false
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (ci.monprofperso.app.data.Auth.restoreSession()) actions.enterApp()
     }

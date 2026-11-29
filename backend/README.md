@@ -45,6 +45,9 @@ Ces numéros ne sont pas des accès de production.
 
 Sans `S3_ENDPOINT`, les uploads restent en base. Pour MinIO local, lancer le
 profil `local-minio` et définir `S3_ENDPOINT=minio` dans `.env`.
+Le client S3 utilise la région `auto` pour les endpoints Cloudflare R2 et
+`us-east-1` par défaut pour les autres. Renseigner `S3_REGION` si le serveur
+S3 est configuré pour une autre région.
 
 ## Authentification et droits
 

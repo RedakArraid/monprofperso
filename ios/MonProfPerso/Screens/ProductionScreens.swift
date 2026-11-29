@@ -785,7 +785,11 @@ struct ProductionRequestsScreen: View {
             if let format = request.format { Text(format) }
             if let duration = request.duration { Text("Durée : \(duration)") }
             if let frequency = request.frequency { Text("Fréquence : \(frequency)") }
-            Text("\(request.isOpportunity == true ? "Rémunération proposée" : "Prix du cours") : \(request.price.formattedFCFA) F CFA")
+            if let price = request.price {
+                Text("\(request.isOpportunity == true ? "Rémunération proposée" : "Prix du cours") : \(price.formattedFCFA) F CFA")
+            } else {
+                Text("Tarif non renseigné")
+            }
             if let net = request.netHourly { Text("Net par heure : \(net.formattedFCFA) F CFA") }
             if request.hasCat == true { Text("Chat au domicile") }
             if request.hasDog == true { Text("Chien au domicile") }

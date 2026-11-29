@@ -44,6 +44,10 @@ struct RootView: View {
         }
         .environmentObject(router)
         .tint(Ak.green)
+        .onReceive(NotificationCenter.default.publisher(for: .sessionNeedsLogin)) { _ in
+            router.logout()
+            router.go(.login)
+        }
         .task {
             router.capabilities = (try? await ApiClient.shared.capabilities()) ?? [:]
             guard TokenStore.token != nil else { return }
@@ -53,8 +57,8 @@ struct RootView: View {
                 router.authRole = user.role
                 router.authFullName = user.full_name ?? ""
                 router.authPhone = user.phone ?? ""
-            } catch let ApiError.badStatus(code, _) where code == 401 || code == 403 {
-                router.logout()
+            } catch let ApiError.badStatus(code, _) where code == 403 {
+                if router.authRole != nil { router.logout() }
             } catch { /* La session n’est pas supprimée lors d’une panne réseau. */ }
         }
     }

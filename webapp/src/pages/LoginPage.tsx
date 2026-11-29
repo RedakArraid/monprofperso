@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useEffect, useState, type FormEvent } from "react";
 
-type Session = { token: string; user: User };
+type Session = { session: true; user: User };
 type Channels = { demo: boolean; whatsapp: boolean; email: boolean; defaultChannel: "whatsapp" | "email"; consentVersion: string };
 
 function finishLogin(user: User) {
@@ -77,10 +77,10 @@ export function LoginPage() {
       return;
     }
     const session = result as Partial<Session> | null;
-    if (!session?.token || !session.user || !Number.isInteger(session.user.id)) {
+    if (session?.session !== true || !session.user || !Number.isInteger(session.user.id)) {
       throw new Error("La connexion n'a pas été confirmée. Réessayez.");
     }
-    login(session.token, session.user);
+    login(session.user);
     finishLogin(session.user);
   }
 

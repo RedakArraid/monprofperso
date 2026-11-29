@@ -19,7 +19,7 @@ Un Xcode actuellement accepté pour la soumission App Store est nécessaire pour
 | --- | --- | --- |
 | Debug | `http://localhost:8099` | `ci.monprofperso.app.dev` |
 | Staging | `https://staging-api.monprofperso.com` | `ci.monprofperso.app.staging` |
-| Release | `https://api.monprofperso.com` | `ci.monprofperso.app` |
+| Release | `https://api.monprofperso.com` | `com.monprofperso.app` |
 
 Les appels ajoutent `/api`. Le build setting `API_BASE_URL` remplace l’URL. HTTPS est exigé hors hôtes locaux, sans identifiants, requête ni fragment. Le scheme `MonProfPerso` exécute Debug et archive Release ; `MonProfPerso-Staging` utilise Staging. Une URL configurée ne confirme pas que le serveur a été déployé.
 

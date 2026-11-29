@@ -274,13 +274,12 @@
       statusBtn.disabled = true;
       statusBtn.textContent = "Recherche…";
       try {
-        var userToken = localStorage.getItem("mpp_user_jwt");
-        if (!userToken) {
+        if (!localStorage.getItem("mpp_web_session")) {
           statusResult.innerHTML = '<p>Connectez-vous ou créez votre compte avec le numéro de votre candidature pour consulter son suivi.</p><a class="btn" href="/espace/#/login?next=candidature">Accéder à mon compte</a>';
           return;
         }
         var res = await fetch(API_BASE + "/api/teacher-applications/status?phone=" + encodeURIComponent(phone), {
-          headers: { Authorization: "Bearer " + userToken }, cache: "no-store",
+          headers: { "X-MPP-Web-Client": "1" }, credentials: "include", cache: "no-store",
         });
         if (res.status === 401) {
           statusResult.innerHTML = '<p class="form-err">Votre session a expiré. Reconnectez-vous pour consulter le suivi.</p><a href="/espace/#/login?next=candidature">Se reconnecter</a>';

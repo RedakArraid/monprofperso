@@ -1,6 +1,9 @@
 package ci.monprofperso.app.data
 
+import android.os.Handler
+import android.os.Looper
 import ci.monprofperso.app.BuildConfig
+import com.google.gson.Gson
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -9,6 +12,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -20,6 +24,9 @@ object ApiConfig {
 }
 
 interface MonProfPersoApi {
+    @POST("api/auth/logout")
+    suspend fun revokeSession(@Header("Authorization") authorization: String): Response<Unit>
+
     @GET("api/capabilities")
     suspend fun capabilities(): Map<String, Boolean>
 
@@ -254,10 +261,19 @@ object Api {
         }
         val auth = okhttp3.Interceptor { chain ->
             val token = TokenStore.token
-            val req = if (token != null)
+            val req = if (token != null && chain.request().header("Authorization") == null)
                 chain.request().newBuilder().addHeader("Authorization", "Bearer $token").build()
             else chain.request()
-            chain.proceed(req)
+            val response = chain.proceed(req)
+            if (token != null && !req.url.encodedPath.startsWith("/api/auth/")) {
+                val reauth = response.code == 403 && runCatching {
+                    Gson().fromJson(response.peekBody(4096).string(), ApiFailureDto::class.java)?.error == "reauthentication_required"
+                }.getOrDefault(false)
+                if (response.code == 401 || reauth) Handler(Looper.getMainLooper()).post {
+                    if (TokenStore.token == token) Auth.requireLogin()
+                }
+            }
+            response
         }
         val client = OkHttpClient.Builder()
             .addInterceptor(auth)

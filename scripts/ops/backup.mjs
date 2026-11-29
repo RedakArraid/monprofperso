@@ -14,6 +14,15 @@ export function validateBackupDestination(env, localTest) {
   }
 }
 
+export async function backupTarCommand(env) {
+  const tar = env.TAR_BIN || "tar";
+  const archiveEnv = { ...env, COPYFILE_DISABLE: "1" };
+  const { stdout } = await run(tar, ["--version"], { env: archiveEnv, capture: true, timeout: 10_000 });
+  // BSD tar defaults to PAX headers, which the restore allowlist rejects.
+  const format = stdout.startsWith("bsdtar ") ? ["--format=gnutar"] : [];
+  return { tar, format, archiveEnv };
+}
+
 async function context(options, inherited) {
   const localTest = options["local-test"] === true;
   const mode = environment(options.environment ?? inherited.MPP_ENVIRONMENT ?? "prod");
@@ -84,11 +93,12 @@ export async function backup(options, inherited = process.env) {
       if (exporterError) throw exporterError;
       await ctx.files("verify", directory);
       const release = await json(path.join(directory, "release.json"));
+      const { tar, format, archiveEnv } = await backupTarCommand(ctx.env);
       const result = await run(ctx.restic, ["backup", "--json", "--stdin-from-command", "--stdin-filename", "monprofperso.tar",
         "--host", `monprofperso-${ctx.mode}`, "--tag", "monprofperso", "--tag", `env:${ctx.mode}`,
         "--tag", ctx.localTest ? "local-rehearsal" : "external-backup", "--tag", `sha:${revision || "unknown"}`,
-        "--", ctx.env.TAR_BIN || "tar", "--create", "--file", "-", "--directory", directory, "database.dump", "release.json", "objects"],
-      { env: ctx.env, capture: true, timeout: 3_600_000 });
+        "--", tar, ...format, "--create", "--file", "-", "--directory", directory, "database.dump", "release.json", "objects"],
+      { env: archiveEnv, capture: true, timeout: 3_600_000 });
       const summary = result.stdout.split("\n").filter(Boolean).map(line => JSON.parse(line)).find(line => line.message_type === "summary");
       invariant(summary?.snapshot_id && /^[a-f0-9]{8,64}$/.test(summary.snapshot_id), "Restic n'a pas confirmé une sauvegarde complète.");
       const proof = { completedAt: new Date().toISOString(), snapshotId: summary.snapshot_id, environment: ctx.mode,

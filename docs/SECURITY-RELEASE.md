@@ -44,7 +44,7 @@ Les valeurs réelles restent hors Git.
 | --- | --- |
 | `POSTGRES_PASSWORD`, `JWT_SECRET` | Secrets propres à l’environnement ; secret JWT aléatoire d’au moins 32 caractères |
 | `ADMIN_BOOTSTRAP_PHONE` | Numéro effectivement contrôlé et différent du seed ; utilisé si le seed est encore administrateur |
-| `OTP_*` | Fournisseur WhatsApp et session opérationnels avant la première connexion administrateur ; les variables surchargent les réglages de la console |
+| `OTP_*` | Configurer les destinations côté serveur avec `OTP_WHATSAPP_BASE_URL`, `OTP_WHATSAPP_SESSION_ID`, `OTP_SMTP_HOST`, `OTP_SMTP_PORT` et `OTP_SMTP_SECURE`. Recopier les anciens réglages de la console dans l’environnement de déploiement. Vérifier WhatsApp avant la première connexion administrateur. |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` en staging, `sk_live_…` en production ; l’absence de clé laisse le paiement indisponible |
 | `TRUST_PROXY` | Adresses ou CIDR des proxies réellement utilisés ; aucune confiance globale dans les en-têtes entrants |
 | `S3_*` | Bucket et accès propres à l’environnement si le stockage objet est utilisé ; sinon les fichiers sont conservés en BYTEA |
@@ -127,12 +127,20 @@ Les anciennes acceptations dont les PDF ne peuvent être identifiés gardent
 
 ## Validation technique et limites
 
-Avant publication du lot : **164 tests API**, **26 tests web** et **15 tests JVM
-Android** ont passé localement. La compilation TypeScript, le build Vite,
-la compilation Android Debug et le code Release sont vérifiés. Le lint web
-ne produit aucune erreur, avec trois avertissements Fast Refresh. Les tests
-du dernier commit publiés dans GitHub Actions sont la référence pour les
-quatre plateformes, notamment la compilation SwiftUI et les XCTest sur macOS.
+La vérification locale du 29 novembre 2026 a validé **171 tests API** sur
+PostgreSQL 16, **26 tests web**, **15 tests JVM Android** et **10 XCTest** sur
+simulateur iOS. La compilation TypeScript, le build Vite, le lint web,
+les builds Android Staging et Release avec R8 et le build iOS Release sans
+signature de distribution ont réussi. Les résultats GitHub Actions du SHA
+à publier restent la référence pour la livraison.
+
+La CI exécute les audits npm du backend et du web. Le workflow CodeQL s’exécute
+sur un dépôt public, ou sur un dépôt privé avec GitHub Code Security activé et
+la variable de dépôt `CODE_QL_ENABLED=true`.
+
+La file de suppression couvre les nouveaux uploads de justificatifs et les
+documents remplacés. Les objets historiques sans référence nécessitent un
+inventaire du bucket confronté aux références en base et aux sauvegardes.
 
 La recette Chromium locale a couvert les trois rôles, réservation, paiement
 simulé avec écran OTP, report bilatéral, comptes rendus, bilan, avis, opérations
@@ -152,13 +160,12 @@ la réception d’une alerte ni le fonctionnement sur des téléphones physiques
 Les signatures Android/iOS, les déclarations stores et la recette sur appareils
 restent associées aux comptes et configurations réels de l’exploitant.
 
-Audit npm effectué le 24 octobre 2026 : web **0 alerte** ; backend **0 haute ou
-critique, 4 modérées transitives** dans MinIO (`decode-uri-component`,
-`query-string`, `stream-json` et MinIO par propagation). Les chemins de parsing
-JSON de notifications MinIO concernés ne sont pas utilisés par les opérations
-de stockage de cette application. Ces alertes restent à suivre ; elles ne sont
-pas présentées comme corrigées. Aucun downgrade ou remplacement majeur forcé
-n’a été appliqué pour faire disparaître artificiellement l’audit.
+L’audit npm du 29 novembre 2026 a signalé **0 alerte** pour le backend et le web
+après remplacement du client JavaScript MinIO par le SDK S3 d’AWS et mise à
+niveau de `node-pg-migrate`. Un override limité à `node-pg-migrate` impose la
+version corrigée de `glob` en attendant sa mise à jour dans le paquet amont.
+Le stockage a été vérifié sur un serveur MinIO local, y compris la restauration
+à la clé d’objet d’origine.
 
 Références du protocole financier :
 [modes test/live](https://paystack.com/docs/api/authentication/),

@@ -151,14 +151,3 @@ export function CoteIvoireOffersMap({
 
   return <div className={className || "h-full min-h-[320px] w-full"}><p className="bg-white px-3 py-2 text-xs text-muted-foreground">Repères de communes approximatifs. Les distances sont indicatives ; les lieux non reconnus ne sont pas positionnés.</p><div ref={containerRef} className="h-full min-h-[320px] w-full" /></div>;
 }
-
-export function formatLieuCi(place?: string | null, format?: string | null): string {
-  const f = format || "";
-  const p = (place || "").trim();
-  if (/en ligne|online/i.test(f) || /en ligne|online/i.test(p)) {
-    return "En ligne · Côte d'Ivoire";
-  }
-  if (!p) return "Côte d'Ivoire";
-  if (/côte\s*d['’]?ivoire|cote\s*d['’]?ivoire/i.test(p)) return p;
-  return `${p}, Côte d'Ivoire`;
-}

@@ -2,7 +2,7 @@ import SwiftUI
 
 /* ====================================================================== *
  * ÉCRAN UTILISATEUR, RESSOURCES & SUPPORTS (lecture seule)
- * Consomme /api/resources en live ; repli sur quelques exemples hors-ligne.
+ * Consomme /api/resources en live.
  * Filtrage par type et par programme scolaire (standard, français, autre).
  * ====================================================================== */
 private let resourceFilters: [(value: String?, label: String)] = [
@@ -65,7 +65,9 @@ struct ResourcesScreen: View {
             }.padding(.bottom, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if all == nil {
+                    if offline {
+                        OfflineBanner { Task { await load() } }
+                    } else if all == nil {
                         Text("Chargement…").font(AkFont.regular(13)).foregroundColor(Ak.faint)
                     } else if items.isEmpty {
                         Text("Aucune ressource disponible pour ce filtre.").font(AkFont.regular(13)).foregroundColor(Ak.faint)
@@ -82,12 +84,16 @@ struct ResourcesScreen: View {
     }
 
     private func load() async {
-        if let live = try? await ApiClient.shared.resources(type: typeFilter, program: programFilter) {
-            offline = false
-            all = live.isEmpty ? Fallback.resources : live
-        } else {
+        let selection = (typeFilter, programFilter)
+        all = nil
+        offline = false
+        do {
+            let resources = try await ApiClient.shared.resources(type: selection.0, program: selection.1)
+            guard !Task.isCancelled, selection == (typeFilter, programFilter) else { return }
+            all = resources
+        } catch {
+            guard !Task.isCancelled, selection == (typeFilter, programFilter) else { return }
             offline = true
-            all = Fallback.resources
         }
     }
 
