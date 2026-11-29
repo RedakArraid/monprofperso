@@ -73,7 +73,7 @@ export async function deploy(options, inherited = process.env) {
     const recordFile = path.join(ctx.stateDir, "releases", `${ctx.revision}.json`);
     let changed = false;
     try {
-      await run("npm", ["ci", "--ignore-scripts"], { cwd: path.join(releaseDir, "webapp"), env });
+      await run("npm", ["ci", "--ignore-scripts", "--include=dev"], { cwd: path.join(releaseDir, "webapp"), env });
       await run("npm", ["run", "build"], { cwd: path.join(releaseDir, "webapp"), env });
       // Never print `docker compose config`: it expands secrets.
       await compose(ctx, releaseDir, env, ["build", "api", "web"]);
