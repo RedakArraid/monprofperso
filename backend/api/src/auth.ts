@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, createHash, randomUUID, timingSafeEqual } from "crypto";
 import type { Request, Response, NextFunction } from "express";
 import { pool } from "./db";
 
@@ -6,6 +6,7 @@ const TOKEN_VERSION = 2;
 const TOKEN_AUDIENCE = "monprofperso-api";
 const TOKEN_ISSUER = "monprofperso-auth";
 const TTL_SECONDS = 60 * 60 * 24;
+export const SESSION_COOKIE = "mpp_session";
 const ROLES = new Set(["parent", "student", "teacher", "admin"]);
 
 /** Un raccourci de démo doit être choisi explicitement et ne fonctionne jamais en production. */
@@ -52,6 +53,7 @@ export interface JwtPayload {
   aud: string;
   iss: string;
   auth_time?: number;
+  jti?: string;
 }
 
 /** Les jetons v2 remplacent les anciens JWT délivrés sans preuve de possession. */
@@ -62,7 +64,7 @@ export function signJwt(sub: number, role?: string): string {
   const now = Math.floor(Date.now() / 1000);
   const header = b64urlJson({ alg: "HS256", typ: "JWT" });
   const payload = b64urlJson({
-    sub, role, iat: now, auth_time: now, exp: now + TTL_SECONDS,
+    sub, role, iat: now, auth_time: now, exp: now + TTL_SECONDS, jti: randomUUID(),
     v: TOKEN_VERSION, aud: TOKEN_AUDIENCE, iss: TOKEN_ISSUER,
   } satisfies JwtPayload);
   const body = `${header}.${payload}`;
@@ -102,16 +104,62 @@ export class AuthError extends Error {
   }
 }
 
+export function isAllowedWebOrigin(origin: string): boolean {
+  const configured = (process.env.CORS_ALLOWED_ORIGINS || process.env.PUBLIC_WEB_URL || "")
+    .split(",").map(value => value.trim());
+  if (configured.includes(origin) && origin !== "") return true;
+  if (process.env.NODE_ENV === "production") return false;
+  try {
+    const url = new URL(origin);
+    return url.origin === origin && ["http:", "https:"].includes(url.protocol)
+      && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  } catch { return false; }
+}
+
+export function usesWebSession(req: Request): boolean {
+  return req.header("x-mpp-web-client") === "1";
+}
+
+export function sessionCookieOptions() {
+  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api" };
+}
+
+export function requestToken(req: Request): string | undefined {
+  const authorization = req.header("authorization") ?? "";
+  if (authorization.slice(0, 6).toLowerCase() === "bearer" &&
+      (authorization[6] === " " || authorization[6] === "\t")) {
+    const bearer = authorization.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  if (!usesWebSession(req)) return undefined;
+  const origin = req.header("origin");
+  const readOnly = ["GET", "HEAD", "OPTIONS"].includes(req.method);
+  if (origin ? !isAllowedWebOrigin(origin) : !readOnly) return undefined;
+  return (req.header("cookie") ?? "").split(";").map(value => value.trim())
+    .find(value => value.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1);
+}
+
+const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export async function revokeSession(token: string | undefined): Promise<void> {
+  const claims = token ? verifyJwt(token) : null;
+  if (!token || !claims) return;
+  await pool.query(`INSERT INTO revoked_sessions(token_hash,expires_at) VALUES ($1,to_timestamp($2))
+    ON CONFLICT (token_hash) DO NOTHING`, [tokenHash(token), claims.exp]);
+  await pool.query("DELETE FROM revoked_sessions WHERE expires_at<=now()");
+}
+
 /** Le rôle vient de la base courante : une rétrogradation prend effet sans attendre l'expiration du JWT. */
 export function optionalAuth(req: Request, res: Response, next: NextFunction): void {
   res.locals.userId = undefined;
   res.locals.userRole = undefined;
   res.locals.teacherId = undefined;
   res.locals.authTime = undefined;
-  const match = (req.header("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
-  const claims = match ? verifyJwt(match[1]) : null;
-  if (!claims) { next(); return; }
-  pool.query("SELECT id, role, teacher_id FROM users WHERE id=$1 AND deleted_at IS NULL", [claims.sub])
+  const token = requestToken(req);
+  const claims = token ? verifyJwt(token) : null;
+  if (!token || !claims) { next(); return; }
+  pool.query(`SELECT id, role, teacher_id FROM users WHERE id=$1 AND deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM revoked_sessions WHERE token_hash=$2)`, [claims.sub, tokenHash(token)])
     .then(({ rows }) => {
       const user = rows[0];
       if (user && ROLES.has(user.role)) {

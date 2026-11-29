@@ -1,24 +1,19 @@
 import { Router } from "express";
 import { pool } from "./db";
-import { ValidationError, optionalString, optionalPhone, optionalEmail, optionalEnum, optionalNumber, requiredString, requiredEnum } from "./validate";
-import { optionalAuth, currentUserId, requireAuth, requireTeacher, requireAdmin, isDemoMode, AuthError } from "./auth";
+import { ValidationError, optionalString, optionalPhone, optionalEnum, optionalNumber, requiredString, requiredEnum } from "./validate";
+import { optionalAuth, currentUserId, requireAuth, requireTeacher, requireAdmin, requireRecentAuth, isDemoMode, AuthError } from "./auth";
 import { registerAuthRoutes } from "./authRoutes";
 import { accountRouter } from "./account";
 import { productionRouter, launchGate, invalidateReadiness } from "./production";
-import { putFile, getFileStream, removeFile } from "./storage";
+import { putFile, getFileStream, finalizeUploads } from "./storage";
 import { registerTeacherApplicationRoutes } from "./teacherApplications";
 import { registerTeacherProfileRoutes, computeProfileCompletion } from "./teacherProfile";
 import { registerNeedsRoutes, registerAdminNeedsRoutes, parseDurationHours } from "./needs";
 import { registerCourseLifecycleRoutes, progressForUser } from "./courseLifecycle";
 import { registerFinanceRoutes, teacherEarnings } from "./finance";
 import { actorFromResponse, assertSlotFree, courseEvent, dateLabels, futureDate, requireOnlineEnabled, snapshotCommission, inTransaction, lockCourse } from "./courseOperations";
-import {
-  loadOtpSettings,
-  maskOtpSettings,
-  mergeOtpSettingsBody,
-  saveOtpSettings,
-  runOtpIntegrationTest,
-} from "./otp";
+import { registerOtpAdminRoutes } from "./otpAdminRoutes";
+import { androidDownloads } from "./androidDownloads";
 import {
   initiateMobileCharge,
   submitPaymentOtp,
@@ -34,8 +29,7 @@ api.use(optionalAuth);
 api.use(productionRouter);
 api.use(launchGate);
 api.use(accountRouter);
-
-const OTP_CHANNELS = ["whatsapp", "email"] as const;
+api.use(androidDownloads);
 
 const wrap = (fn: (req: any, res: any) => Promise<void>) => (req: any, res: any) =>
   fn(req, res).catch((e: any) => {
@@ -143,10 +137,8 @@ api.get("/resources", wrap(async (req, res) => {
   res.json(r.rows);
 }));
 
-// Télécharge le fichier d'une ressource (flux binaire avec son type MIME).
-// Sert un fichier stocké (objet MinIO/S3, sinon repli BYTEA). `row` doit porter
-// file_name, mime_type, content, storage_key.
 async function serveFile(res: any, row: any): Promise<void> {
+  const stream = await getFileStream(row.storage_key);
   const mime = String(row.mime_type ?? "application/octet-stream").toLowerCase();
   const safeInline = ["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mime);
   const fileName = String(row.file_name ?? "fichier").replace(/[^\x20-\x7e]|["\\/]/g, "_").slice(0, 180);
@@ -155,22 +147,18 @@ async function serveFile(res: any, row: any): Promise<void> {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
   res.setHeader("Cache-Control", "no-store");
-  if (row.storage_key) {
-    const stream = await getFileStream(row.storage_key);
-    stream.on("error", () => { if (!res.headersSent) res.status(502).json({ error: "storage_error" }); else res.destroy(); });
-    stream.pipe(res);
-    return;
-  }
-  res.send(row.content); // repli BYTEA
+  stream.on("error", () => res.destroy());
+  res.on("close", () => stream.destroy());
+  stream.pipe(res);
 }
 
 api.get("/files/:id", wrap(async (req, res) => {
   const r = await pool.query(
-    "SELECT file_name, mime_type, content, storage_key FROM resources WHERE id=$1",
+    "SELECT file_name, mime_type, storage_key FROM resources WHERE id=$1",
     [req.params.id]
   );
   const row = r.rows[0];
-  if (!row || (!row.content && !row.storage_key)) { res.status(404).json({ error: "not_found" }); return; }
+  if (!row?.storage_key) { res.status(404).json({ error: "not_found" }); return; }
   await serveFile(res, row);
 }));
 
@@ -179,7 +167,7 @@ api.get("/files/:id", wrap(async (req, res) => {
 api.get("/legal", wrap(async (_req, res) => {
   const r = await pool.query(
     `SELECT slug, title, version, file_name, size_bytes, updated_at,
-            (storage_key IS NOT NULL OR content IS NOT NULL) AS "hasFile"
+            (storage_key IS NOT NULL) AS "hasFile"
      FROM legal_documents ORDER BY slug`
   );
   res.json(r.rows);
@@ -188,11 +176,11 @@ api.get("/legal", wrap(async (_req, res) => {
 // Téléchargement public du PDF d'un document légal.
 api.get("/legal/:slug/file", wrap(async (req, res) => {
   const r = await pool.query(
-    "SELECT file_name, mime_type, content, storage_key FROM legal_documents WHERE slug=$1",
+    "SELECT file_name, mime_type, storage_key FROM legal_documents WHERE slug=$1",
     [req.params.slug]
   );
   const row = r.rows[0];
-  if (!row || (!row.content && !row.storage_key)) { res.status(404).json({ error: "not_found" }); return; }
+  if (!row?.storage_key) { res.status(404).json({ error: "not_found" }); return; }
   await serveFile(res, row);
 }));
 
@@ -614,6 +602,10 @@ registerTeacherProfileRoutes(api, { wrap, currentTeacherId, currentUserId });
 // ============================================================================ *
 const admin = Router();
 admin.use(requireAdmin);
+admin.use((req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
+  requireRecentAuth(req, res, next);
+});
 registerCourseLifecycleRoutes(api, admin);
 registerFinanceRoutes(api, admin);
 
@@ -705,22 +697,19 @@ admin.post("/resources", wrap(async (req, res) => {
   const contentBase64 = optionalString(b, "contentBase64", { max: 20_000_000 });
   const buffer = contentBase64 ? Buffer.from(contentBase64, "base64") : null;
 
-  // Téléverse sur le stockage objet si possible ; sinon, repli sur BYTEA en base.
-  let storageKey: string | null = null;
-  let content: Buffer | null = buffer;
-  if (buffer) {
-    storageKey = await putFile(buffer, mimeType ?? null, fileName ?? null);
-    if (storageKey) content = null; // stocké hors-base : pas de duplication en BYTEA
-  }
-
-  const r = await pool.query(
+  const storageKey = buffer ? await putFile(buffer, mimeType ?? null, fileName ?? null) : null;
+  const r = await inTransaction(async (db) => {
+    const inserted = await db.query(
     `INSERT INTO resources (type, subject_slug, level, program, title, description,
-                            file_name, mime_type, size_bytes, content, storage_key, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+                            file_name, mime_type, size_bytes, storage_key, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      RETURNING id, type, subject_slug, level, program, title, description, file_name, mime_type, size_bytes, created_at`,
     [type, subjectSlug ?? null, level ?? null, program, title, description ?? null,
-     fileName ?? null, mimeType ?? null, buffer?.length ?? null, content, storageKey, currentUserId(res)]
-  );
+     buffer ? fileName ?? null : null, buffer ? mimeType ?? null : null, buffer?.length ?? null, storageKey, currentUserId(res)]
+    );
+    await finalizeUploads(db, [storageKey]);
+    return inserted;
+  });
   res.status(201).json(r.rows[0]);
 }));
 
@@ -728,12 +717,6 @@ admin.put("/resources/:id", wrap(async (req, res) => {
   const b = req.body ?? {};
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) { res.status(400).json({ error: "bad_id" }); return; }
-
-  const cur = await pool.query(
-    "SELECT id, storage_key, file_name, mime_type, size_bytes, content FROM resources WHERE id=$1",
-    [id]
-  );
-  if (!cur.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
 
   const type = requiredEnum(b, "type", RESOURCE_TYPES);
   const title = requiredString(b, "title", { max: 160 });
@@ -746,38 +729,38 @@ admin.put("/resources/:id", wrap(async (req, res) => {
   const contentBase64 = optionalString(b, "contentBase64", { max: 20_000_000 });
   const buffer = contentBase64 ? Buffer.from(contentBase64, "base64") : null;
 
-  let storageKey = cur.rows[0].storage_key as string | null;
-  let content: Buffer | null = cur.rows[0].content;
-  let outFileName = cur.rows[0].file_name;
-  let outMimeType = cur.rows[0].mime_type;
-  let sizeBytes = cur.rows[0].size_bytes;
-
-  if (buffer) {
-    const uploaded = await putFile(buffer, mimeType ?? null, fileName ?? null);
-    await removeFile(storageKey);
-    storageKey = uploaded;
-    content = uploaded ? null : buffer;
-    sizeBytes = buffer.length;
-    outFileName = fileName ?? null;
-    outMimeType = mimeType ?? null;
-  }
-
-  const r = await pool.query(
+  const uploaded = buffer ? await putFile(buffer, mimeType ?? null, fileName ?? null) : null;
+  const r = await inTransaction(async (db) => {
+    const current = (await db.query("SELECT storage_key FROM resources WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!current) throw new AuthError(404, "not_found", "Ressource introuvable");
+    const updated = await db.query(
     `UPDATE resources SET
         type = $2, subject_slug = $3, level = $4, program = $5, title = $6, description = $7,
-        file_name = $8, mime_type = $9, size_bytes = $10, content = $11, storage_key = $12
+        file_name=CASE WHEN $8::text IS NULL THEN file_name ELSE $9 END,
+        mime_type=CASE WHEN $8 IS NULL THEN mime_type ELSE $10 END,
+        size_bytes=CASE WHEN $8 IS NULL THEN size_bytes ELSE $11::int END,
+        storage_key=COALESCE($8,storage_key)
      WHERE id = $1
      RETURNING id, type, subject_slug, level, program, title, description, file_name, mime_type, size_bytes, created_at`,
-    [id, type, subjectSlug, level, program, title, description, outFileName, outMimeType, sizeBytes, content, storageKey]
-  );
+    [id, type, subjectSlug, level, program, title, description, uploaded, fileName ?? null, mimeType ?? null, buffer?.length ?? null]
+    );
+    if (uploaded && current.storage_key) await db.query(
+      "INSERT INTO storage_deletion_queue(storage_key) VALUES($1) ON CONFLICT DO NOTHING", [current.storage_key],
+    );
+    await finalizeUploads(db, [uploaded]);
+    return updated;
+  });
   res.json(r.rows[0]);
 }));
 
 admin.delete("/resources/:id", wrap(async (req, res) => {
-  const cur = await pool.query("SELECT storage_key FROM resources WHERE id=$1", [req.params.id]);
-  const r = await pool.query("DELETE FROM resources WHERE id=$1 RETURNING id", [req.params.id]);
-  if (!r.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
-  await removeFile(cur.rows[0]?.storage_key);
+  await inTransaction(async (db) => {
+    const row = (await db.query("DELETE FROM resources WHERE id=$1 RETURNING storage_key", [req.params.id])).rows[0];
+    if (!row) throw new AuthError(404, "not_found", "Ressource introuvable");
+    if (row.storage_key) await db.query(
+      "INSERT INTO storage_deletion_queue(storage_key) VALUES($1) ON CONFLICT DO NOTHING", [row.storage_key],
+    );
+  });
   res.status(204).end();
 }));
 
@@ -801,30 +784,24 @@ admin.put("/legal/:slug", wrap(async (req, res) => {
     }
     if (mimeType && mimeType !== "application/pdf") throw new ValidationError("mimeType", "un PDF est requis pour un document légal");
   }
-  let uploadedKey: string | null = null;
-  try {
-    const result = await inTransaction(async client => {
+  const uploadedKey = file ? await putFile(file, "application/pdf", fileName ?? `${req.params.slug}.pdf`, "legal") : null;
+  const result = await inTransaction(async client => {
       const existing = (await client.query("SELECT * FROM legal_documents WHERE slug=$1 FOR UPDATE", [req.params.slug])).rows[0];
       if (!existing) throw new AuthError(404, "not_found", "Document introuvable");
-      if (file) uploadedKey = await putFile(file, "application/pdf", fileName ?? `${req.params.slug}.pdf`, "legal");
       const row = (await client.query(
         `UPDATE legal_documents SET title=COALESCE($2,title),version=COALESCE($3,version),updated_at=now(),updated_by=$4,
          file_name=CASE WHEN $5 THEN $6 ELSE file_name END,mime_type=CASE WHEN $5 THEN 'application/pdf' ELSE mime_type END,
-         size_bytes=CASE WHEN $5 THEN $7::int ELSE size_bytes END,content=CASE WHEN $5 THEN $8::bytea ELSE content END,
-         storage_key=CASE WHEN $5 THEN $9::text ELSE storage_key END WHERE slug=$1
+         size_bytes=CASE WHEN $5 THEN $7::int ELSE size_bytes END,
+         storage_key=CASE WHEN $5 THEN $8::text ELSE storage_key END WHERE slug=$1
          RETURNING slug,title,version,revision_id,file_name,size_bytes,updated_at`,
         [req.params.slug,title?.trim() ?? null,version?.trim() ?? null,currentUserId(res),Boolean(file),fileName ?? `${req.params.slug}.pdf`,
-          file?.length ?? null,uploadedKey ? null : file,uploadedKey],
+          file?.length ?? null,uploadedKey],
       )).rows[0];
-      // Le trigger de révision invalide la revue seulement si le document change.
+      await finalizeUploads(client, [uploadedKey]);
       return row;
-    });
-    invalidateReadiness();
-    res.json(result);
-  } catch (error) {
-    if (uploadedKey) await removeFile(uploadedKey);
-    throw error;
-  }
+  });
+  invalidateReadiness();
+  res.json(result);
 }));
 
 admin.get("/legal/:slug/versions", wrap(async (req, res) => {
@@ -835,7 +812,7 @@ admin.get("/legal/:slug/versions", wrap(async (req, res) => {
 admin.get("/legal/:slug/versions/:revision/file", wrap(async (req, res) => {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(req.params.revision)) throw new ValidationError("revision", "révision invalide");
   const row = (await pool.query("SELECT * FROM legal_document_versions WHERE slug=$1 AND revision_id=$2::uuid", [req.params.slug,req.params.revision])).rows[0];
-  if (!row || (!row.content && !row.storage_key)) throw new AuthError(404,"not_found","Document introuvable");
+  if (!row?.storage_key) throw new AuthError(404,"not_found","Document introuvable");
   await serveFile(res,row);
 }));
 
@@ -878,44 +855,7 @@ admin.put("/settings", wrap(async (req, res) => {
   res.json(out);
 }));
 
-// --- OTP : WhatsApp (OpenWA) + e-mail (SMTP) ---
-admin.get("/otp-settings", wrap(async (_req, res) => {
-  res.json(maskOtpSettings(await loadOtpSettings()));
-}));
-
-admin.put("/otp-settings", wrap(async (req, res) => {
-  const current = await loadOtpSettings();
-  const updates = mergeOtpSettingsBody(req.body ?? {}, current);
-  await saveOtpSettings(updates, currentUserId(res));
-  res.json(maskOtpSettings(await loadOtpSettings()));
-}));
-
-admin.post("/otp-settings/test", wrap(async (req, res) => {
-  const b = req.body ?? {};
-  const channel = optionalEnum(b, "channel", OTP_CHANNELS);
-  if (!channel) throw new ValidationError("channel", "channel requis (whatsapp ou email)");
-  const phone = optionalPhone(b);
-  const email = optionalEmail(b);
-  const formSettings =
-    b.settings && typeof b.settings === "object" && !Array.isArray(b.settings)
-      ? (b.settings as Record<string, unknown>)
-      : undefined;
-  try {
-    const result = await runOtpIntegrationTest({
-      channel: channel as "whatsapp" | "email",
-      phone,
-      email,
-      formSettings,
-    });
-    res.json(result);
-  } catch (e: any) {
-    if (e instanceof ValidationError || e instanceof PaymentUnavailableError) throw e;
-    res.status(502).json({
-      error: "provider_error",
-      message: String(e?.message ?? "échec de l'envoi de test").slice(0, 300),
-    });
-  }
-}));
+registerOtpAdminRoutes(admin, wrap);
 
 // --- Professeurs : création / modification / suppression ---
 // Champs texte ; `subjects` est une chaîne libre (« Maths · Physique »),

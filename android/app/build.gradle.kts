@@ -35,11 +35,11 @@ fun apiUrl(propertyName: String, defaultUrl: String, requireHttps: Boolean = fal
 }
 
 android {
-    namespace = "ci.monprofperso.app"
+    namespace = "com.monprofperso.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "ci.monprofperso.app"
+        applicationId = "com.monprofperso.app"
         minSdk = 24
         targetSdk = 36
         versionCode = providers.gradleProperty("releaseVersionCode").getOrElse("3").toInt()
@@ -70,6 +70,7 @@ android {
         }
         create("staging") {
             initWith(getByName("debug"))
+            isDebuggable = false
             applicationIdSuffix = ".staging"
             matchingFallbacks += listOf("debug")
             buildConfigField("String", "API_BASE_URL", apiUrl("stagingApiUrl", "https://staging-api.monprofperso.com/", true))
@@ -78,7 +79,7 @@ android {
         release {
             buildConfigField("String", "API_BASE_URL", apiUrl("productionApiUrl", "https://api.monprofperso.com/", true))
             buildConfigField("boolean", "DEMO_DATA_ENABLED", "false")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -137,7 +137,7 @@ test("POST /api/admin/otp-settings/test sans URL OpenWA -> 400", async () => {
   assert.equal(body.field, "otp_whatsapp_base_url");
 });
 
-test("POST /api/admin/otp-settings/test WhatsApp sans session ID -> 400", async () => {
+test("POST /api/admin/otp-settings/test ne prend pas l’URL OpenWA dans le formulaire", async () => {
   const token = await adminToken();
   const { status, body } = await post(
     "/api/admin/otp-settings/test",
@@ -152,5 +152,5 @@ test("POST /api/admin/otp-settings/test WhatsApp sans session ID -> 400", async 
     token
   );
   assert.equal(status, 400);
-  assert.equal(body.field, "otp_whatsapp_session_id");
+  assert.equal(body.field, "otp_whatsapp_base_url");
 });

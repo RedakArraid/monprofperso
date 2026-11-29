@@ -84,8 +84,8 @@ for (const [mode, letter, number] of [['production','a','1'], ['staging','b','2'
     OTP_ENABLED: 'false', OTP_WHATSAPP_ENABLED: 'false', OTP_EMAIL_ENABLED: 'false',
     OTP_WHATSAPP_BASE_URL: '', OTP_WHATSAPP_SESSION_ID: '',
     OTP_WHATSAPP_API_KEY: 'alpha$TOKEN"quote\'single', OTP_SMTP_PASS: String.raw`abc\nxyz\\tail`,
-    PAYSTACK_SECRET_KEY: '', PAYSTACK_PUBLIC_KEY: '', S3_ENDPOINT: '', S3_ACCESS_KEY: '', S3_SECRET_KEY: '',
-    S3_PORT: '443', S3_USE_SSL: 'true', S3_BUCKET: `ci-isolation-${mode}`,
+    PAYSTACK_SECRET_KEY: '', PAYSTACK_PUBLIC_KEY: '', R2_ENDPOINT: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '',
+    R2_BUCKET: `ci-isolation-${mode}`,
     PUBLIC_WEB_URL: 'https://ci.example.invalid', LAUNCH_TEST_PHONES: '',
   };
   const text = Object.entries(env).map(([key,value]) => `${key}='${value.replaceAll("'", "\\'")}'`).join('\n') + '\n';
@@ -120,8 +120,9 @@ done
 $mpp_healthy || { echo 'Les six conteneurs ne sont pas devenus sains.' >&2; exit 1; }
 
 # Node existe dans l'image API ; les requêtes passent bien par chaque Nginx web.
-mpp_probe="$(cat <<'NODE'
+cat > "$mpp_work/probe.cjs" <<'NODE'
 const assert = require('node:assert/strict');
+const { get } = require('node:http');
 const [web, revision, mode] = process.argv.slice(1);
 const expected = { OTP_WHATSAPP_API_KEY:'alpha$TOKEN"quote\'single', OTP_SMTP_PASS:String.raw`abc\nxyz\\tail`,
   POSTGRES_PASSWORD:'ci-only-postgres-$TOKEN-"quote"', JWT_SECRET:'ci-isolation-only-$TOKEN-"quote"-0123456789abcdef' };
@@ -130,6 +131,17 @@ assert.ok(process.env.PGPASSWORD === expected.POSTGRES_PASSWORD,'Mot de passe Po
 assert.equal(process.env.RELEASE_SHA,revision); assert.equal(process.env.APP_ENV,mode);
 for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYSTACK_MOCK']) assert.equal(process.env[key],'false');
 (async () => {
+  const host = mode === 'production' ? 'www.monprofperso.com' : 'staging.monprofperso.com';
+  for (const route of ['/', '/admin/', '/espace/', '/connexion.html', '/telechargement']) {
+    const response = await new Promise((resolve, reject) => {
+      get(`http://${web}${route}`, {headers:{Host:host}, signal:AbortSignal.timeout(10000)}, resolve).on('error',reject);
+    });
+    response.resume();
+    assert.equal(response.statusCode,200,`${mode} ${route}`);
+    assert.match(response.headers['content-security-policy'] || '',/script-src 'self';/);
+    assert.equal(response.headers['strict-transport-security'],'max-age=31536000');
+    if (route !== '/') assert.match(response.headers['cache-control'] || '',/no-store/);
+  }
   for (const [route,status] of [['/ready',503],['/ready',503],['/ready',503],['/health',200],['/api/capabilities',200],['/.env.production',404],['/.env.staging',404],['/nginx.conf',404]]) {
     const response = await fetch(`http://${web}${route}`,{redirect:'manual',signal:AbortSignal.timeout(10000)});
     const body = await response.text();
@@ -141,7 +153,7 @@ for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYST
     if (route === '/ready') {
       assert.deepEqual(JSON.parse(body),{status:'not_ready',service:'monprofperso-api',revision});
       assert.match(response.headers.get('cache-control') || '',/no-store/);
-      assert.equal(response.headers.get('x-frame-options'),'SAMEORIGIN');
+      assert.equal(response.headers.get('x-frame-options'),'DENY');
       assert.equal(response.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
     }
     if (route === '/health') assert.deepEqual(JSON.parse(body),{status:'ok',service:'monprofperso-api'});
@@ -150,7 +162,7 @@ for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYST
   console.log(`Isolation ${mode} vérifiée : Nginx → API ${revision}, service fermé, dotenv littéral et en-têtes préservés.`);
 })().catch(error => { console.error(error); process.exitCode=1; });
 NODE
-)"
+mpp_probe="$(cat "$mpp_work/probe.cjs")"
 compose prod exec -T api node -e "$mpp_probe" monprofperso-web "$mpp_prod_sha" production
 compose staging exec -T api node -e "$mpp_probe" monprofperso-staging-web "$mpp_staging_sha" staging
 

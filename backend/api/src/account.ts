@@ -113,15 +113,15 @@ async function anonymize(db: Db, userId: number, requestId: number, actorId: num
   await db.query("DELETE FROM user_subscriptions WHERE user_id=$1", [userId]);
   await db.query("DELETE FROM children WHERE user_id=$1", [userId]);
   await db.query(`UPDATE course_needs SET location=NULL,frequency=NULL,description=NULL,
-    document_key=NULL,document_content=NULL,document_name=NULL,document_mime_type=NULL,
+    document_key=NULL,document_name=NULL,document_mime_type=NULL,
     recommended_note=NULL,lat=NULL,lng=NULL,has_cat=false,has_dog=false,
     status=CASE WHEN course_id IS NULL THEN 'cancelled' ELSE status END,updated_at=now() WHERE user_id=$1`, [userId]);
   await db.query(`UPDATE teacher_applications SET full_name='Compte supprimé',phone=$2,email=NULL,bio=NULL,
     location='',experience=NULL,subjects='',levels='{}',formats='{}',programs='{}',
     rejection_reason=NULL,interview_at=NULL,interview_notes=NULL,test_result=NULL,test_notes=NULL,
-    id_card_file_name=NULL,id_card_mime_type=NULL,id_card_storage_key=NULL,id_card_content=NULL,
-    diploma_file_name=NULL,diploma_mime_type=NULL,diploma_storage_key=NULL,diploma_content=NULL,
-    photo_file_name=NULL,photo_mime_type=NULL,photo_storage_key=NULL,photo_content=NULL,
+    id_card_file_name=NULL,id_card_mime_type=NULL,id_card_storage_key=NULL,
+    diploma_file_name=NULL,diploma_mime_type=NULL,diploma_storage_key=NULL,
+    photo_file_name=NULL,photo_mime_type=NULL,photo_storage_key=NULL,
     status='rejected' WHERE id=ANY($1::int[])`, [applicationRows.map((r: any) => r.id), `deleted:${userId}:${randomUUID()}`]);
   await db.query(`UPDATE courses SET location=NULL,private_address=NULL,meeting_url=NULL,access_notes=NULL
     WHERE user_id=$1 OR teacher_id=$2`, [userId, user.teacher_id]);
@@ -216,7 +216,7 @@ router.get("/account/export", requireRecentAuth, wrap(async (_req, res) => {
     const data = {
       formatVersion: 1, exportedAt: new Date().toISOString(), account: user,
       children: await rows("SELECT * FROM children WHERE user_id=$1 ORDER BY id"),
-      needs: await rows(`SELECT to_jsonb(n)-'document_content'-'document_key'-'recommended_note' AS data
+      needs: await rows(`SELECT to_jsonb(n)-'document_key'-'recommended_note' AS data
         FROM course_needs n WHERE user_id=$1 ORDER BY id`),
       courses: await rows(`SELECT id,subject,level,starts_at,duration_minutes,format,location,price,status,lifecycle_status,payment_status
         FROM courses WHERE user_id=$1 OR teacher_id=$2 ORDER BY id`, [id, user.teacher_id]),
@@ -255,19 +255,19 @@ router.get("/account/documents/:kind/:id", requireAuth, wrap(async (req, res) =>
     res.status(404).json({ error: "not_found" }); return;
   }
   const row = kind === "need"
-    ? (await pool.query("SELECT document_key AS key,document_content AS content,document_name AS name FROM course_needs WHERE id=$1 AND user_id=$2", [id, userId])).rows[0]
-    : (await pool.query(`SELECT a.${kind}_storage_key AS key,a.${kind}_content AS content,a.${kind}_file_name AS name
+    ? (await pool.query("SELECT document_key AS key,document_name AS name FROM course_needs WHERE id=$1 AND user_id=$2", [id, userId])).rows[0]
+    : (await pool.query(`SELECT a.${kind}_storage_key AS key,a.${kind}_file_name AS name
       FROM teacher_applications a JOIN users u ON u.id=$2
       WHERE a.id=$1 AND (a.user_id=u.id OR a.phone=u.phone)`, [id, userId])).rows[0];
-  if (!row || (!row.key && !row.content)) { res.status(404).json({ error: "not_found" }); return; }
+  if (!row?.key) { res.status(404).json({ error: "not_found" }); return; }
   const name = String(row.name ?? "document").replace(/[^\x20-\x7e]|["\\/]/g, "_").slice(0, 180);
   res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
-  if (!row.key) { res.send(row.content); return; }
   const stream = await getFileStream(row.key);
-  stream.on("error", () => { if (!res.headersSent) res.status(502).json({ error: "storage_unavailable" }); else res.destroy(); });
+  stream.on("error", () => res.destroy());
+  res.on("close", () => stream.destroy());
   stream.pipe(res);
 }));
 

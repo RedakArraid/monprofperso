@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [dev, staging, main]
+    branches: [dev, staging, main, 'fix/**']
   workflow_dispatch:
 
 permissions:
@@ -51,7 +51,10 @@ jobs:
       PGDATABASE: monprofperso_ci
       HOST: 127.0.0.1
       PORT: "8099"
-      S3_ENDPOINT: ""
+      R2_TEST_ENDPOINT: http://127.0.0.1:18293
+      R2_BUCKET: monprofperso-ci
+      R2_ACCESS_KEY_ID: ci-only-r2-test
+      R2_SECRET_ACCESS_KEY: ci-only-r2-test
       API_URL: http://127.0.0.1:8099
       API_BASE: http://127.0.0.1:8099
     defaults:
@@ -67,9 +70,12 @@ jobs:
           cache: npm
           cache-dependency-path: backend/api/package-lock.json
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run build
       - name: Démarrer l’API et appliquer les migrations
         run: |
+          node test/fixtures/r2.mjs > "$RUNNER_TEMP/monprofperso-r2.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/monprofperso-r2.pid"
           node dist/server.js > "$RUNNER_TEMP/monprofperso-api.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/monprofperso-api.pid"
           for attempt in $(seq 1 60); do
@@ -102,6 +108,9 @@ jobs:
           if [ -f "$RUNNER_TEMP/monprofperso-api.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/monprofperso-api.pid")" 2>/dev/null || true
           fi
+          if [ -f "$RUNNER_TEMP/monprofperso-r2.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/monprofperso-r2.pid")" 2>/dev/null || true
+          fi
 
   web:
     name: Web — types, lint, tests et build
@@ -120,14 +129,17 @@ jobs:
           cache: npm
           cache-dependency-path: webapp/package-lock.json
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm test
       - run: npm run build
       - name: Vérifier les scripts du site et de l’administration
         run: |
           node --check ../web/admin/js/admin.js
+          node --check ../web/admin/js/otp.js
           node --check ../web/admin/js/operations.js
-          node --check ../web/js/api-client.js
+          node --check ../web/js/connexion.js
+          node --check ../web/js/telechargement.js
           node --check ../web/js/devenir-prof.js
           node --check ../web/js/besoin.js
           node --check ../web/js/account-public.js
@@ -150,6 +162,17 @@ jobs:
           java-version: "17"
           cache: gradle
       - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Compiler Staging et Release avec R8
+        env:
+          MPP_ANDROID_STORE_PASSWORD: ci-fixture-password
+          MPP_ANDROID_KEY_PASSWORD: ci-fixture-password
+          MPP_ANDROID_KEY_ALIAS: ci-fixture
+        run: |
+          export MPP_ANDROID_KEYSTORE="$RUNNER_TEMP/monprofperso-ci.jks"
+          keytool -genkeypair -keystore "$MPP_ANDROID_KEYSTORE" -storepass "$MPP_ANDROID_STORE_PASSWORD" \
+            -keypass "$MPP_ANDROID_KEY_PASSWORD" -alias "$MPP_ANDROID_KEY_ALIAS" \
+            -dname 'CN=Mon Prof Perso CI' -keyalg RSA -keysize 2048 -validity 2
+          ./gradlew --no-daemon :app:assembleStaging :app:bundleRelease
 
   ios:
     name: iOS — compilation et tests simulateur
@@ -187,6 +210,15 @@ jobs:
           print(match)
           ')"
           printf 'MPP_IOS_SIMULATOR_ID=%s\n' "$mpp_simulator_id" >> "$GITHUB_ENV"
+      - name: Compiler iOS Release sans signature
+        run: >-
+          xcodebuild build
+          -project MonProfPerso.xcodeproj
+          -scheme MonProfPerso
+          -configuration Release
+          -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/monprofperso-ios"
+          CODE_SIGNING_ALLOWED=NO
       - name: Tester sur le simulateur
         run: >-
           xcodebuild test

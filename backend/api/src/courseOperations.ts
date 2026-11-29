@@ -51,20 +51,20 @@ export async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): 
 export function courseParty(course: any, actor: Actor): "admin" | "parent" | "teacher" {
   if (actor.role === "admin") return "admin";
   if (course.user_id === actor.id) return "parent";
-  if (actor.role === "teacher" && actor.teacherId === course.teacher_id) return "teacher";
+  if (actor.role === "teacher" && typeof actor.teacherId === "number" && actor.teacherId === course.teacher_id) return "teacher";
   throw new AuthError(404, "not_found", "Cours introuvable");
 }
 
 /** Tous les workflows métier prennent le verrou professeur avant le cours.
  * Ce même ordre sérialise planning, règlement, remboursements et reversements. */
 export async function lockCourse(client: PoolClient, id: number, actor?: Actor): Promise<any> {
+  const initial = (await client.query("SELECT teacher_id FROM courses WHERE id=$1", [id])).rows[0];
+  if (!initial) throw new AuthError(404, "not_found", "Cours introuvable");
+  if (initial.teacher_id) await client.query("SELECT id FROM teachers WHERE id=$1 FOR UPDATE", [initial.teacher_id]);
   if (actor) {
     const user = (await client.query("SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR SHARE", [actor.id])).rows[0];
     if (!user) throw new AuthError(401, "account_unavailable", "Compte indisponible");
   }
-  const initial = (await client.query("SELECT teacher_id FROM courses WHERE id=$1", [id])).rows[0];
-  if (!initial) throw new AuthError(404, "not_found", "Cours introuvable");
-  if (initial.teacher_id) await client.query("SELECT id FROM teachers WHERE id=$1 FOR UPDATE", [initial.teacher_id]);
   const course = (await client.query("SELECT * FROM courses WHERE id=$1 FOR UPDATE", [id])).rows[0];
   if (!course) throw new AuthError(404, "not_found", "Cours introuvable");
   if (actor) courseParty(course, actor);

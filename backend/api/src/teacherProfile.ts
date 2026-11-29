@@ -1,7 +1,7 @@
 import type { Router } from "express";
 import type { PoolClient } from "pg";
 import { pool } from "./db";
-import { putFile, removeFile } from "./storage";
+import { putFile, finalizeUploads } from "./storage";
 import {
   ValidationError,
   optionalString,
@@ -30,16 +30,16 @@ async function storeUpload(
   prefix: string,
 ) {
   if (!contentBase64) {
-    return { storageKey: null as string | null, content: null as Buffer | null };
+    return { storageKey: null as string | null };
   }
   const buffer = Buffer.from(contentBase64, "base64");
   if (buffer.length > 8_000_000) throw new ValidationError("file", "fichier trop volumineux (max 8 Mo)");
   const storageKey = await putFile(buffer, mimeType, fileName, prefix);
-  return { storageKey, content: storageKey ? null : buffer };
+  return { storageKey };
 }
 
 function hasFile(row: any, prefix: string) {
-  return Boolean(row?.[`${prefix}_storage_key`] || row?.[`${prefix}_content`]);
+  return Boolean(row?.[`${prefix}_storage_key`]);
 }
 
 export function computeProfileCompletion(teacher: any, app: any | null) {
@@ -105,21 +105,24 @@ async function upsertApplicationDocs(
 ) {
   const teacherId = teacher.id;
   const existing = (await client.query(
-    "SELECT id FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1",
+    `SELECT id,id_card_storage_key,diploma_storage_key,photo_storage_key
+       FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
     [teacherId],
   )).rows[0];
 
   const sets: string[] = [];
   const vals: any[] = [];
   let i = 1;
+  const replaced: string[] = [];
 
   const addFile = (prefix: string, file: typeof files.idCard, defaultName: string, defaultMime: string) => {
-    if (!file?.storageKey && !file?.content) return;
+    if (!file?.storageKey) return;
+    if (existing?.[`${prefix}_storage_key`]) replaced.push(existing[`${prefix}_storage_key`]);
     sets.push(
       `${prefix}_file_name=$${i++}`, `${prefix}_mime_type=$${i++}`,
-      `${prefix}_storage_key=$${i++}`, `${prefix}_content=$${i++}`,
+      `${prefix}_storage_key=$${i++}`,
     );
-    vals.push(file.fileName ?? defaultName, file.mime ?? defaultMime, file.storageKey, file.content);
+    vals.push(file.fileName ?? defaultName, file.mime ?? defaultMime, file.storageKey);
   };
   addFile("id_card", files.idCard, "cni.pdf", "application/pdf");
   addFile("diploma", files.diploma, "diplome.pdf", "application/pdf");
@@ -132,6 +135,10 @@ async function upsertApplicationDocs(
       `UPDATE teacher_applications SET ${sets.join(", ")} WHERE id=$${i}`,
       [...vals, existing.id],
     );
+    if (replaced.length) await client.query(
+      `INSERT INTO storage_deletion_queue(storage_key)
+       SELECT unnest($1::text[]) ON CONFLICT(storage_key) DO NOTHING`, [replaced],
+    );
     return;
   }
 
@@ -139,20 +146,20 @@ async function upsertApplicationDocs(
     `INSERT INTO teacher_applications (
        full_name, phone, subjects, location, levels, formats, programs, status,
        teacher_id, user_id, consent_at,
-       id_card_file_name, id_card_mime_type, id_card_storage_key, id_card_content,
-       diploma_file_name, diploma_mime_type, diploma_storage_key, diploma_content,
-       photo_file_name, photo_mime_type, photo_storage_key, photo_content
+       id_card_file_name, id_card_mime_type, id_card_storage_key,
+       diploma_file_name, diploma_mime_type, diploma_storage_key,
+       photo_file_name, photo_mime_type, photo_storage_key
      )
      SELECT $1, u.phone, $2, $3, $4, $5, $6, 'approved', $7, $8, now(),
-            $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
+            $9, $10, $11, $12, $13, $14, $15, $16, $17
        FROM users u WHERE u.id=$8`,
     [
       teacher.name, teacher.subjects, teacher.location, teacher.levels ?? [],
       teacher.formats ?? ["home", "online"], teacher.programs ?? ["standard"],
       teacherId, userId,
-      files.idCard?.fileName ?? null, files.idCard?.mime ?? null, files.idCard?.storageKey ?? null, files.idCard?.content ?? null,
-      files.diploma?.fileName ?? null, files.diploma?.mime ?? null, files.diploma?.storageKey ?? null, files.diploma?.content ?? null,
-      files.photo?.fileName ?? null, files.photo?.mime ?? null, files.photo?.storageKey ?? null, files.photo?.content ?? null,
+      files.idCard?.fileName ?? null, files.idCard?.mime ?? null, files.idCard?.storageKey ?? null,
+      files.diploma?.fileName ?? null, files.diploma?.mime ?? null, files.diploma?.storageKey ?? null,
+      files.photo?.fileName ?? null, files.photo?.mime ?? null, files.photo?.storageKey ?? null,
     ],
   );
 }
@@ -223,13 +230,13 @@ export function registerTeacherProfileRoutes(api: Router, deps: Deps) {
     );
 
     const files = {
-      idCard: idCard.storageKey || idCard.content
+      idCard: idCard.storageKey
         ? { ...idCard, fileName: optionalString(b, "idCardFileName", { max: 200 }) ?? "cni.pdf", mime: optionalString(b, "idCardMimeType", { max: 100 }) ?? "application/pdf" }
         : undefined,
-      diploma: diploma.storageKey || diploma.content
+      diploma: diploma.storageKey
         ? { ...diploma, fileName: optionalString(b, "diplomaFileName", { max: 200 }) ?? "diplome.pdf", mime: optionalString(b, "diplomaMimeType", { max: 100 }) ?? "application/pdf" }
         : undefined,
-      photo: photo.storageKey || photo.content
+      photo: photo.storageKey
         ? { ...photo, fileName: optionalString(b, "photoFileName", { max: 200 }) ?? "photo.jpg", mime: optionalString(b, "photoMimeType", { max: 100 }) ?? "image/jpeg" }
         : undefined,
     };
@@ -244,14 +251,13 @@ export function registerTeacherProfileRoutes(api: Router, deps: Deps) {
       const teacher = (await client.query("SELECT * FROM teachers WHERE id=$1", [teacherId])).rows[0];
       if (!teacher) throw new Error("teacher_not_found");
       await upsertApplicationDocs(client, teacher, userId, files);
+      await finalizeUploads(client, [idCard.storageKey, diploma.storageKey, photo.storageKey]);
       const updated = await loadTeacherBundle(teacherId, client);
       if (!updated) throw new Error("teacher_not_found");
       await client.query("COMMIT");
       res.json(profilePayload(updated.teacher, updated.app, updated.email));
     } catch (e) {
       await client.query("ROLLBACK");
-      // Aucun lien en base ne référence ces nouveaux objets après le rollback.
-      await Promise.all([idCard.storageKey, diploma.storageKey, photo.storageKey].map(removeFile));
       throw e;
     } finally {
       client.release();

@@ -162,6 +162,7 @@ final class Router: ObservableObject {
     func popToRoot() { path = NavigationPath() }
 
     func logout() {
+        if let token = TokenStore.token { Task { await ApiClient.shared.revokeSession(token: token) } }
         TokenStore.clear()
         authRole = nil
         authPhone = ""; authEmail = ""; authFullName = ""; authChallengeId = nil

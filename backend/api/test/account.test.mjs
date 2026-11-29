@@ -11,6 +11,8 @@ const express=require('express');
 const {pool}=require('../dist/db.js');
 const {optionalAuth,signJwt}=require('../dist/auth.js');
 const {accountRouter,processStorageDeletions}=require('../dist/account.js');
+const {putObject}=require('../dist/storage.js');
+const {api}=require('../dist/routes.js');
 const {errorHandler}=require('../dist/http.js');
 const ids=[],teacherIds=[],courseIds=[];
 let server,base,sequence=0;
@@ -34,7 +36,7 @@ async function call(path,who,method='GET',body) {
   return {status:response.status,body:await response.json(),headers:response.headers};
 }
 before(async()=>{
-  const app=express();app.use(express.json());app.use(optionalAuth);app.use(accountRouter);app.use(errorHandler);
+  const app=express();app.use(express.json());app.use('/api',api);app.use(optionalAuth);app.use(accountRouter);app.use(errorHandler);
   server=http.createServer(app);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;
 });
 after(async()=>{
@@ -61,20 +63,36 @@ test('compte : export privé, aucune identité choisie par le client, re-auth r�
   assert.equal(forbidden.status,403);assert.equal(forbidden.body.error,'reauthentication_required');
   assert.equal((await call('/account/export',{token})).status,403);
 });
+test('admin : un accès en lecture reste possible mais les écritures exigent une preuve récente',async()=>{
+  const admin=await user('admin');
+  const payload=JSON.parse(Buffer.from(admin.token.split('.')[1],'base64url').toString());
+  payload.iat-=1000;payload.auth_time-=1000;
+  const signed=admin.token.split('.')[0]+'.'+Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const stale={token:signed+'.'+crypto.createHmac('sha256',process.env.JWT_SECRET).update(signed).digest('base64url')};
+  assert.equal((await call('/api/admin/otp-settings',stale)).status,200);
+  for (const [method,path] of [['PUT','/otp-settings'],['POST','/otp-settings/test'],['PUT','/settings']]) {
+    const denied=await call('/api/admin'+path,stale,method,{});
+    assert.equal(denied.status,403);
+    assert.equal(denied.body.error,'reauthentication_required');
+  }
+});
 test('compte : fermeture immédiate, enfants/pièces retirés et ancien JWT révoqué',async()=>{
   const owner=await user();
   await pool.query("INSERT INTO children(user_id,name,level) VALUES($1,'Enfant privé','3e')",[owner.id]);
-  const app=(await pool.query("INSERT INTO teacher_applications(full_name,phone,subjects,user_id,id_card_content,id_card_file_name) VALUES('Compte privé',$1,'Maths',$2,$3,'identite.pdf') RETURNING id",[owner.phone,owner.id,Buffer.from('PDF personnel')])).rows[0];
+  const documentKey=`account-test/${nonce}-document.pdf`;
+  await putObject(documentKey,Buffer.from('PDF personnel'),'application/pdf');
+  const app=(await pool.query("INSERT INTO teacher_applications(full_name,phone,subjects,user_id,id_card_storage_key,id_card_file_name) VALUES('Compte privé',$1,'Maths',$2,$3,'identite.pdf') RETURNING id",[owner.phone,owner.id,documentKey])).rows[0];
   const other=await user();
   assert.equal((await call(`/account/documents/id_card/${app.id}`,other)).status,404);
   assert.equal((await call('/account/deletion-request',owner,'POST',{confirmation:'oui'})).status,400);
   const result=await call('/account/deletion-request',owner,'POST',{confirmation:'SUPPRIMER'});
-  assert.equal(result.status,200);assert.equal(result.body.request.status,'completed');
+  assert.equal(result.status,200);assert.equal(result.body.request.status,'completed');assert.equal(result.body.cleanupPending,true);
+  await processStorageDeletions();
   assert.equal((await call('/account/export',owner)).status,401);
   const row=(await pool.query('SELECT * FROM users WHERE id=$1',[owner.id])).rows[0];
   assert.ok(row.deleted_at);assert.notEqual(row.phone,owner.phone);assert.equal(row.email,null);
   assert.equal((await pool.query('SELECT id FROM children WHERE user_id=$1',[owner.id])).rowCount,0);
-  assert.equal((await pool.query('SELECT id_card_content FROM teacher_applications WHERE id=$1',[app.id])).rows[0].id_card_content,null);
+  assert.equal((await pool.query('SELECT id_card_storage_key FROM teacher_applications WHERE id=$1',[app.id])).rows[0].id_card_storage_key,null);
   await assert.rejects(pool.query("INSERT INTO children(user_id,name,level) VALUES($1,'Course concurrente','3e')",[owner.id]),{code:'23514'});
 });
 test('compte : demandes concurrentes uniques, clôture bloquée par cours, annulation effective',async()=>{
@@ -102,7 +120,7 @@ test('compte : un paiement attendu empêche la clôture, les montants historique
 });
 test('compte : intention de suppression S3 conservée lorsque le stockage est indisponible',async()=>{
   const owner=await user();
-  await pool.query("INSERT INTO teacher_applications(full_name,phone,subjects,user_id,id_card_storage_key) VALUES('Compte privé',$1,'Maths',$2,$3)",[owner.phone,owner.id,`account-test/${nonce}.pdf`]);
+  await pool.query("INSERT INTO teacher_applications(full_name,phone,subjects,user_id,id_card_storage_key) VALUES('Compte privé',$1,'Maths',$2,$3)",[owner.phone,owner.id,"account-test/local-regression/unavailable.pdf"]);
   const result=await call('/account/deletion-request',owner,'POST',{confirmation:'SUPPRIMER'});
   assert.equal(result.status,200);assert.equal(result.body.cleanupPending,true);
   await processStorageDeletions();

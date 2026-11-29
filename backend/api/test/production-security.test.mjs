@@ -20,6 +20,7 @@ process.env.LAUNCH_TEST_PHONES = '';
 const require = createRequire(import.meta.url);
 const { Client } = require('pg');
 const express = require('express');
+const { putObject, getObject } = require('../dist/storage.js');
 const { pool } = require('../dist/db.js');
 const { applyMigrations } = require('../dist/migrations.js');
 const { optionalAuth, signJwt } = require('../dist/auth.js');
@@ -71,8 +72,10 @@ before(async () => {
   });
   await new Promise(resolve => provider.listen(0,'127.0.0.1',resolve));
   providerUrl = `http://127.0.0.1:${provider.address().port}`;
+  process.env.OTP_WHATSAPP_BASE_URL = providerUrl;
+  process.env.OTP_WHATSAPP_SESSION_ID = 'local-regression';
   for (const [key,value] of Object.entries({ otp_enabled: 'true', otp_whatsapp_enabled: 'true',
-    otp_whatsapp_base_url: providerUrl, otp_whatsapp_session_id: 'local-regression', otp_whatsapp_api_key: 'local-only-key' })) {
+    otp_whatsapp_api_key: 'local-only-key' })) {
     await pool.query(`INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, [key,value]);
   }
 });
@@ -139,18 +142,22 @@ test('preuves de recette : même SHA ne suffit pas après une modification de co
 });
 
 test('consentement : fichier révisé sans changement de version, ancien accord refusé, archive consultable', async () => {
-  await pool.query("UPDATE legal_documents SET version='2026-10',content=$1,mime_type='application/pdf' WHERE slug IN ('cgu','confidentialite')",[Buffer.from('%PDF-1.4\nInitial')]);
+  const firstKey = `legal/${databaseName}-1.pdf`;
+  const secondKey = `legal/${databaseName}-2.pdf`;
+  await putObject(firstKey,Buffer.from('%PDF-1.4\nInitial'),'application/pdf');
+  await putObject(secondKey,Buffer.from('%PDF-1.4\nNouvelle rédaction'),'application/pdf');
+  await pool.query("UPDATE legal_documents SET version='2026-10',storage_key=$1,mime_type='application/pdf' WHERE slug IN ('cgu','confidentialite')",[firstKey]);
   const first = await currentLegalConsent(); const owner = await user();
   process.env.NODE_ENV = 'production';
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:first.version})).body.accepted,true);
   const original = (await pool.query("SELECT revision_id FROM legal_documents WHERE slug='cgu'")).rows[0].revision_id;
-  await pool.query("UPDATE legal_documents SET content=$1 WHERE slug='cgu'",[Buffer.from('%PDF-1.4\nNouvelle rédaction')]);
+  await pool.query("UPDATE legal_documents SET storage_key=$1 WHERE slug='cgu'",[secondKey]);
   const second = await currentLegalConsent(); assert.notEqual(second.version,first.version);
   await assert.rejects(validateConsentVersion(first.version),{code:'consent_version_changed'});
   assert.equal((await request('/api/account/consent',owner,undefined,'GET')).body.accepted,false);
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:first.version})).status,409);
-  const archived = (await pool.query("SELECT content FROM legal_document_versions WHERE slug='cgu' AND revision_id=$1",[original])).rows[0];
-  assert.equal(archived.content.toString(),'%PDF-1.4\nInitial');
+  const archived = (await pool.query("SELECT storage_key FROM legal_document_versions WHERE slug='cgu' AND revision_id=$1",[original])).rows[0];
+  assert.equal(await (await getObject(archived.storage_key)).Body.transformToString(),'%PDF-1.4\nInitial');
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:second.version})).body.accepted,true);
   const receipts = (await pool.query('SELECT consent_version,legal_revisions FROM account_consent_receipts WHERE user_id=$1 ORDER BY id',[owner.id])).rows;
   assert.deepEqual(receipts.map(row=>row.consent_version),[first.version,second.version]);
@@ -164,6 +171,8 @@ test('consentement : fichier révisé sans changement de version, ancien accord 
 
 test('notifications : destination vérifiée, aucune promotion, retrait des préférences avant envoi', async () => {
   const unverified = await user(), verified = await user('parent',true);
+  assert.equal((await pool.query('SELECT notifications_whatsapp FROM users WHERE id=$1', [verified.id])).rows[0].notifications_whatsapp, false);
+  await pool.query('UPDATE users SET notifications_whatsapp=true WHERE id=ANY($1::int[])', [[unverified.id, verified.id]]);
   await notify(unverified); await notify(verified,'gift');
   const id = await notify(verified);
   const deliveries = (await pool.query('SELECT * FROM notification_deliveries')).rows;
@@ -177,7 +186,9 @@ test('notifications : destination vérifiée, aucune promotion, retrait des pré
 });
 
 test('notifications : envoi générique, échec repris durablement et abandon borné', async () => {
-  const owner = await user('parent',true), id = await notify(owner);
+  const owner = await user('parent',true);
+  await pool.query('UPDATE users SET notifications_whatsapp=true WHERE id=$1', [owner.id]);
+  const id = await notify(owner);
   process.env.NOTIFICATIONS_ENABLED = 'true'; providerStatus = 503;
   let result = await deliverQueuedNotifications(); assert.equal(result.failed,1);
   let row = (await pool.query('SELECT * FROM notification_deliveries WHERE notification_id=$1',[id])).rows[0];
