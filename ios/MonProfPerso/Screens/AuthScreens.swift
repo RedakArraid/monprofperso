@@ -273,11 +273,18 @@ private struct AuthPhoneField: View {
             }
             .accessibilityLabel("Pays du numéro")
             .accessibilityValue(selected.label)
+            .accessibilityIdentifier("auth-phone-country")
 
-            authTextField(selected.code == "CI" ? "07 00 00 00 00" : "Numéro de téléphone", text: $router.authPhone)
+            Text("Numéro de téléphone").font(AkFont.semibold(12)).foregroundColor(Ak.muted)
+                .accessibilityHidden(true)
+            TextField(selected.code == "CI" ? "07 00 00 00 00" : "Avec ou sans indicatif", text: $router.authPhone)
                 .keyboardType(.phonePad)
                 .textContentType(.telephoneNumber)
+                .font(AkFont.regular(14.5)).foregroundColor(Ak.ink)
+                .padding(14).background(.white).clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ak.border, lineWidth: 1))
                 .accessibilityLabel("Numéro de téléphone")
+                .accessibilityIdentifier("auth-phone-number")
         }
         .sheet(isPresented: $choosingCountry) {
             NavigationStack {
@@ -285,7 +292,7 @@ private struct AuthPhoneField: View {
                     Button(country.label) {
                         router.authPhoneCountry = country.code
                         choosingCountry = false
-                    }
+                    }.accessibilityIdentifier("auth-country-\(country.code)")
                 }.navigationTitle("Pays du numéro")
                     .searchable(text: $query, prompt: "Pays ou indicatif")
                     .toolbar { Button("Fermer") { choosingCountry = false } }
