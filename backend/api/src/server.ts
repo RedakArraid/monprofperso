@@ -5,7 +5,6 @@ import { applyMigrations } from "./migrations";
 import { api } from "./routes";
 import { pool, waitForDb } from "./db";
 import { requestLogger, notFound, errorHandler } from "./http";
-import { ensureBucket } from "./storage";
 import { handlePaystackWebhook, validatePaymentConfiguration } from "./payments";
 import { bootstrapProductionAdmin } from "./adminBootstrap";
 import { productionReadiness, limitPublicForms } from "./production";
@@ -89,7 +88,6 @@ const PORT = Number(process.env.PORT ?? 8099);
 waitForDb()
   .then(() => applyMigrations())
   .then(() => bootstrapProductionAdmin())
-  .then(() => ensureBucket())
   .then(() => {
     const stopWorker = startOperationsWorker();
     const server = app.listen(PORT, process.env.HOST ?? "0.0.0.0", () => console.log(`Mon Prof Perso API à l'écoute sur le port ${PORT}`));

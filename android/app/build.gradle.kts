@@ -35,11 +35,11 @@ fun apiUrl(propertyName: String, defaultUrl: String, requireHttps: Boolean = fal
 }
 
 android {
-    namespace = "ci.monprofperso.app"
+    namespace = "com.monprofperso.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "ci.monprofperso.app"
+        applicationId = "com.monprofperso.app"
         minSdk = 24
         targetSdk = 36
         versionCode = providers.gradleProperty("releaseVersionCode").getOrElse("3").toInt()

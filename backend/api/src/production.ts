@@ -4,6 +4,7 @@ import { pool } from "./db";
 import { currentUserId, requireAdmin, requireRecentAuth, isDemoMode, normalizeAuthPhone } from "./auth";
 import { getOtpChannels, loadOtpSettings } from "./otp";
 import { currentConsentVersion } from "./consent";
+import { r2Ready } from "./storage";
 
 export const OPERATION_SETTINGS = ["company_name", "registration_number", "company_address", "privacy_email",
   "hosting_location", "retention_policy", "cancellation_policy", "refund_policy", "payout_policy"] as const;
@@ -64,7 +65,7 @@ const meaningful = (value: string) => value.trim().length >= 3 && !/⟨|⟩|GENE
 export async function configurationFingerprint(): Promise<string> {
   const keys = ["NODE_ENV", "APP_ENV", "DEMO_MODE", "PAYSTACK_MOCK", "PAYSTACK_SECRET_KEY", "PAYSTACK_PUBLIC_KEY",
     "PUBLIC_WEB_URL", "CORS_ALLOWED_ORIGINS", "TRUST_PROXY", "ONLINE_COURSES_ENABLED", "WORKER_ENABLED",
-    "NOTIFICATIONS_ENABLED", "S3_ENDPOINT", "S3_PORT", "S3_USE_SSL", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET",
+    "NOTIFICATIONS_ENABLED", "R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
     "PGHOST", "PGPORT", "PGUSER", "PGDATABASE"];
   const settings = (await pool.query(`SELECT key,value FROM app_settings WHERE key=ANY($1::text[]) ORDER BY key`,
     [["commission_pct", "contact_email", "contact_phone", ...OPERATION_SETTINGS.map((key) => `operations_${key}`)]])).rows;
@@ -82,7 +83,7 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
   const add = (key: string, title: string, ok: boolean, detail: string, kind: Check["kind"] = "configuration") =>
     checks.push({ key, title, ok, detail, kind });
   const settings = Object.fromEntries((await pool.query("SELECT key,value FROM app_settings")).rows.map((r: any) => [r.key, r.value]));
-  const legal = (await pool.query(`SELECT slug,version,(content IS NOT NULL OR storage_key IS NOT NULL) AS available
+  const legal = (await pool.query(`SELECT slug,version,(storage_key IS NOT NULL) AS available
     FROM legal_documents WHERE slug IN ('cgu','confidentialite','mentions-legales')`)).rows;
   const otp = await getOtpChannels(); const otpSettings = await loadOtpSettings();
   const data = await auditProductionData();
@@ -108,6 +109,7 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
     && /^\+?[0-9\s().-]{8,25}$/.test(settings.contact_phone ?? ""), "Renseigner l'e-mail et le téléphone de support réels.");
   add("legal_documents", "Trois documents légaux publiés", legal.length === 3 && legal.every((r: any) => r.available && meaningful(r.version ?? "")),
     "CGU, confidentialité et mentions légales doivent disposer d'un fichier et d'une version.");
+  add("r2", "Bucket privé Cloudflare R2", await r2Ready(), "Le bucket configuré doit être accessible.", "runtime");
   const missing = OPERATION_SETTINGS.filter((key) => !meaningful(operations[key]));
   add("operating_policies", "Exploitant, hébergement et règles commerciales", missing.length === 0,
     missing.length ? `Champs à compléter : ${missing.join(", ")}.` : "Informations renseignées ; leur validation est une décision de l'exploitant.");

@@ -8,9 +8,8 @@ export function validateBackupDestination(env, localTest) {
   invariant(env.RESTIC_REPOSITORY, "RESTIC_REPOSITORY requis.", 64);
   invariant(env.RESTIC_PASSWORD_FILE && !env.RESTIC_PASSWORD_COMMAND, "Un RESTIC_PASSWORD_FILE protégé est requis, sans commande de shell.", 64);
   if (!localTest) {
-    invariant(/^(s3|sftp|rest|azure|b2|gs|swift):/.test(env.RESTIC_REPOSITORY),
-      "La sauvegarde exposée exige un dépôt restic externe ; un chemin local ne constitue pas une copie externe.", 64);
-    invariant(!/(?:localhost|127\.0\.0\.1|\[::1\]|example\.(?:invalid|com))/.test(env.RESTIC_REPOSITORY), "Dépôt externe réel requis.", 64);
+    invariant(/^s3:https:\/\/(?!0{32}\.)[a-f0-9]{32}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9](?:\/[a-zA-Z0-9_-]+)*\/?$/.test(env.RESTIC_REPOSITORY),
+      "Un dépôt restic HTTPS sur Cloudflare R2 est requis.", 64);
   }
 }
 

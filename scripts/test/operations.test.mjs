@@ -78,7 +78,8 @@ test("sauvegarde : dépôt local interdit en exploitation, preuve locale explici
   validateBackupDestination(env,true);
   assert.throws(() => validateBackupDestination({...env,RESTIC_REPOSITORY:"s3:https://s3.example.invalid/bucket"},false));
   assert.throws(() => validateBackupDestination({...env,RESTIC_REPOSITORY:"sftp:localhost:/backup"},false));
-  validateBackupDestination({...env,RESTIC_REPOSITORY:"s3:https://s3.backups-operator.net/private-bucket"},false);
+  assert.throws(() => validateBackupDestination({...env,RESTIC_REPOSITORY:"s3:https://s3.backups-operator.net/private-bucket"},false));
+  validateBackupDestination({...env,RESTIC_REPOSITORY:`s3:https://${"a".repeat(32)}.r2.cloudflarestorage.com/private-bucket/prod`},false);
 });
 
 test("restauration : archive incomplète ou contenant un lien refusée avant extraction", async () => {

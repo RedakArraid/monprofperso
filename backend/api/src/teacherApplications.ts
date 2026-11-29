@@ -1,7 +1,7 @@
 import type { Router } from "express";
 import { validateConsentVersion } from "./consent";
 import { pool } from "./db";
-import { putFile, finalizePrivateUploads } from "./storage";
+import { putFile, finalizeUploads } from "./storage";
 import { inTransaction } from "./courseOperations";
 import {
   ValidationError,
@@ -22,9 +22,9 @@ type FileKind = (typeof FILE_KINDS)[number];
 
 const APP_LIST_COLS = `id, full_name, phone, email, subjects, levels, location, price_per_hour,
   status, rejection_reason, created_at, reviewed_at,
-  (id_card_storage_key IS NOT NULL OR id_card_content IS NOT NULL) AS "hasIdCard",
-  (diploma_storage_key IS NOT NULL OR diploma_content IS NOT NULL) AS "hasDiploma",
-  (photo_storage_key IS NOT NULL OR photo_content IS NOT NULL) AS "hasPhoto"`;
+  (id_card_storage_key IS NOT NULL) AS "hasIdCard",
+  (diploma_storage_key IS NOT NULL) AS "hasDiploma",
+  (photo_storage_key IS NOT NULL) AS "hasPhoto"`;
 
 function strArray(body: any, field: string): string[] | undefined {
   const v = body?.[field];
@@ -41,12 +41,12 @@ async function storeUpload(
   prefix: string,
 ) {
   if (!contentBase64) {
-    return { storageKey: null as string | null, content: null as Buffer | null, size: null as number | null };
+    return { storageKey: null as string | null };
   }
   const buffer = Buffer.from(contentBase64, "base64");
   if (buffer.length > 8_000_000) throw new ValidationError("file", "fichier trop volumineux (max 8 Mo)");
-  const storageKey = await putFile(buffer, mimeType, fileName, prefix, true);
-  return { storageKey, content: storageKey ? null : buffer, size: buffer.length };
+  const storageKey = await putFile(buffer, mimeType, fileName, prefix);
+  return { storageKey };
 }
 
 function fileCols(kind: FileKind) {
@@ -55,7 +55,6 @@ function fileCols(kind: FileKind) {
     name: `${p}_file_name`,
     mime: `${p}_mime_type`,
     key: `${p}_storage_key`,
-    content: `${p}_content`,
   };
 }
 
@@ -65,7 +64,6 @@ function appFileRow(row: any, kind: FileKind) {
     file_name: row[c.name],
     mime_type: row[c.mime],
     storage_key: row[c.key],
-    content: row[c.content],
   };
 }
 
@@ -195,13 +193,13 @@ export function registerTeacherApplicationRoutes(
         `INSERT INTO teacher_applications (
            full_name, phone, email, subjects, location, price_per_hour, bio, experience,
            levels, formats, programs, negotiable,
-           id_card_file_name, id_card_mime_type, id_card_storage_key, id_card_content,
-           diploma_file_name, diploma_mime_type, diploma_storage_key, diploma_content,
-           photo_file_name, photo_mime_type, photo_storage_key, photo_content,
+           id_card_file_name, id_card_mime_type, id_card_storage_key,
+           diploma_file_name, diploma_mime_type, diploma_storage_key,
+           photo_file_name, photo_mime_type, photo_storage_key,
            consent_version, consent_at
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
-           $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+           $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23
          )
          RETURNING id, full_name, phone, status, created_at`,
         [
@@ -209,17 +207,17 @@ export function registerTeacherApplicationRoutes(
           bio ?? null, experience ?? null, levels, formats, programs, negotiable,
           optionalString(b, "idCardFileName", { max: 200 }) ?? "cni.pdf",
           optionalString(b, "idCardMimeType", { max: 100 }) ?? "application/pdf",
-          idCard.storageKey, idCard.content,
+          idCard.storageKey,
           optionalString(b, "diplomaFileName", { max: 200 }) ?? "diplome.pdf",
           optionalString(b, "diplomaMimeType", { max: 100 }) ?? "application/pdf",
-          diploma.storageKey, diploma.content,
+          diploma.storageKey,
           optionalString(b, "photoFileName", { max: 200 }) ?? "photo.jpg",
           optionalString(b, "photoMimeType", { max: 100 }) ?? "image/jpeg",
-          photo.storageKey, photo.content,
+          photo.storageKey,
           consentVersion, new Date(),
         ],
         );
-        await finalizePrivateUploads(db, [idCard.storageKey, diploma.storageKey, photo.storageKey]);
+        await finalizeUploads(db, [idCard.storageKey, diploma.storageKey, photo.storageKey]);
         return inserted;
       });
       res.status(201).json(r.rows[0]);
@@ -258,9 +256,9 @@ export function registerTeacherApplicationRoutes(
               interview_at, interview_notes, test_result, test_notes,
               teacher_id, user_id, created_at, reviewed_at, reviewed_by,
               id_card_file_name, diploma_file_name, photo_file_name,
-              (id_card_storage_key IS NOT NULL OR id_card_content IS NOT NULL) AS "hasIdCard",
-              (diploma_storage_key IS NOT NULL OR diploma_content IS NOT NULL) AS "hasDiploma",
-              (photo_storage_key IS NOT NULL OR photo_content IS NOT NULL) AS "hasPhoto"
+              (id_card_storage_key IS NOT NULL) AS "hasIdCard",
+              (diploma_storage_key IS NOT NULL) AS "hasDiploma",
+              (photo_storage_key IS NOT NULL) AS "hasPhoto"
          FROM teacher_applications WHERE id = $1`,
       [req.params.id],
     );
@@ -279,7 +277,7 @@ export function registerTeacherApplicationRoutes(
     const row = r.rows[0];
     if (!row) { res.status(404).json({ error: "not_found" }); return; }
     const file = appFileRow(row, kind);
-    if (!file.storage_key && !file.content) { res.status(404).json({ error: "not_found" }); return; }
+    if (!file.storage_key) { res.status(404).json({ error: "not_found" }); return; }
     await serveFile(res, file);
   }));
 

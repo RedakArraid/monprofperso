@@ -1,0 +1,12 @@
+.download-page {
+  max-width: 44rem;
+  padding-top: clamp(2rem, 9vw, 6rem);
+  padding-bottom: 4rem;
+}
+
+.download-page h1 { margin: 1.5rem 0 .5rem; }
+.download-page section { margin: 2rem 0; }
+.download-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+.download-page [hidden] { display: none; }
+.download-page details { margin: 1rem 0; }
+.download-page code { display: block; overflow-wrap: anywhere; }

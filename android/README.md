@@ -20,9 +20,9 @@ La deuxième commande contrôle le code de production sans créer de livrable si
 
 | Variante | API par défaut | Identifiant |
 | --- | --- | --- |
-| `debug` | `http://10.0.2.2:8099/` | `ci.monprofperso.app.dev` |
-| `staging` | `https://staging-api.monprofperso.com/` | `ci.monprofperso.app.staging` |
-| `release` | `https://api.monprofperso.com/` | `ci.monprofperso.app` |
+| `debug` | `http://10.0.2.2:8099/` | `com.monprofperso.app.dev` |
+| `staging` | `https://staging-api.monprofperso.com/` | `com.monprofperso.app.staging` |
+| `release` | `https://api.monprofperso.com/` | `com.monprofperso.app` |
 
 Les propriétés Gradle `devApiUrl`, `stagingApiUrl`, `productionApiUrl` remplacent ces valeurs. Staging et production exigent HTTPS, sans identifiants, requête ni fragment dans l’URL de base. Les appels Retrofit ajoutent `api/`. La politique réseau autorise HTTP uniquement pour les hôtes locaux de développement. Un domaine configuré n’est pas une preuve que le serveur a été déployé.
 

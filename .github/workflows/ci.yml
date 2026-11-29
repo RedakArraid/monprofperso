@@ -51,7 +51,10 @@ jobs:
       PGDATABASE: monprofperso_ci
       HOST: 127.0.0.1
       PORT: "8099"
-      S3_ENDPOINT: ""
+      R2_TEST_ENDPOINT: http://127.0.0.1:18293
+      R2_BUCKET: monprofperso-ci
+      R2_ACCESS_KEY_ID: ci-only-r2-test
+      R2_SECRET_ACCESS_KEY: ci-only-r2-test
       API_URL: http://127.0.0.1:8099
       API_BASE: http://127.0.0.1:8099
     defaults:
@@ -71,6 +74,8 @@ jobs:
       - run: npm run build
       - name: Démarrer l’API et appliquer les migrations
         run: |
+          node test/fixtures/r2.mjs > "$RUNNER_TEMP/monprofperso-r2.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/monprofperso-r2.pid"
           node dist/server.js > "$RUNNER_TEMP/monprofperso-api.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/monprofperso-api.pid"
           for attempt in $(seq 1 60); do
@@ -103,6 +108,9 @@ jobs:
           if [ -f "$RUNNER_TEMP/monprofperso-api.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/monprofperso-api.pid")" 2>/dev/null || true
           fi
+          if [ -f "$RUNNER_TEMP/monprofperso-r2.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/monprofperso-r2.pid")" 2>/dev/null || true
+          fi
 
   web:
     name: Web — types, lint, tests et build
@@ -131,6 +139,7 @@ jobs:
           node --check ../web/admin/js/otp.js
           node --check ../web/admin/js/operations.js
           node --check ../web/js/connexion.js
+          node --check ../web/js/telechargement.js
           node --check ../web/js/devenir-prof.js
           node --check ../web/js/besoin.js
           node --check ../web/js/account-public.js

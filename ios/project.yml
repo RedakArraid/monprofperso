@@ -4,7 +4,7 @@ configs:
   Staging: release
   Release: release
 options:
-  bundleIdPrefix: ci.monprofperso
+  bundleIdPrefix: com.monprofperso
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -43,9 +43,9 @@ targets:
       configs:
         Debug:
           ENABLE_TESTABILITY: YES
-          PRODUCT_BUNDLE_IDENTIFIER: ci.monprofperso.app.dev
+          PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app.dev
         Staging:
-          PRODUCT_BUNDLE_IDENTIFIER: ci.monprofperso.app.staging
+          PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app.staging
   MonProfPersoTests:
     type: bundle.unit-test
     platform: iOS
@@ -59,7 +59,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         PRODUCT_NAME: MonProfPersoTests
-        PRODUCT_BUNDLE_IDENTIFIER: ci.monprofperso.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app.tests
 
 schemes:
   MonProfPerso:
