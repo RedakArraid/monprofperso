@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -11,6 +13,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -162,7 +169,7 @@ private fun RoleOption(icon: ImageVector, title: String, subtitle: String, selec
 fun SignupScreen(nav: NavActions) {
     val role = AppState.role
     val scope = rememberCoroutineScope()
-    var phone by remember { mutableStateOf(AppState.authPhone) }
+    var phone by rememberSaveable { mutableStateOf(AppState.authPhone) }
     var email by remember { mutableStateOf(AppState.authEmail) }
     var fullName by remember { mutableStateOf(AppState.authFullName) }
     var consent by remember { mutableStateOf(false) }
@@ -170,7 +177,7 @@ fun SignupScreen(nav: NavActions) {
     var parentalConsent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val isStudent = role == 1
-    val canSubmit = !busy && !consentVersion.isNullOrBlank() && consent && (!isStudent || parentalConsent) && fullName.trim().length >= 2 && phone.count { it.isDigit() } >= 10
+    val canSubmit = !busy && !consentVersion.isNullOrBlank() && consent && (!isStudent || parentalConsent) && fullName.trim().length >= 2 && phone.any { it.isDigit() }
 
     suspend fun loadConsentVersion() {
         val version = Auth.refreshOtpChannels()?.consentVersion?.takeIf { it.isNotBlank() }
@@ -192,7 +199,7 @@ fun SignupScreen(nav: NavActions) {
             androidx.compose.material3.OutlinedTextField(value = fullName, onValueChange = { fullName = it },
                 label = { Text("Nom & prénoms") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(14.dp))
-            PhoneField(value = phone, onValueChange = { phone = it })
+            AuthPhoneField(value = phone, onValueChange = { phone = it }, enabled = !busy)
             Spacer(Modifier.height(14.dp))
             EmailField(value = email, onValueChange = { email = it })
             Text("E-mail facultatif. Il ne permettra pas de se connecter avant sa vérification.",
@@ -234,7 +241,7 @@ fun SignupScreen(nav: NavActions) {
                             AppState.authFullName = fullName
                             AppState.authOtpChannel = "whatsapp"
                             val version = consentVersion ?: return@launch
-                            if (Auth.signup(fullName, Auth.normalizePhone(phone), role, consent, parentalConsent, version)) {
+                            if (Auth.signup(fullName, phone, role, consent, parentalConsent, version)) {
                                 if (AppState.authChallengeId != null) nav.go(Routes.Otp) else nav.enterApp()
                             } else if (AppState.authErrorCode == "consent_version_changed") {
                                 consent = false; parentalConsent = false; consentVersion = null
@@ -266,6 +273,51 @@ private fun SegTab(label: String, selected: Boolean, modifier: Modifier = Modifi
     ) {
         Text(label, fontFamily = Hanken, fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             fontSize = 13.sp, color = if (selected) AkColors.White else AkColors.InkSoft)
+    }
+}
+
+@Composable
+private fun AuthPhoneField(value: String, onValueChange: (String) -> Unit, enabled: Boolean) {
+    var choosingCountry by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val countries = AppState.authPhoneCountries
+    val selected = countries.firstOrNull { it.code == AppState.authPhoneCountry } ?: countries.first()
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(enabled = enabled, onClick = { search = ""; choosingCountry = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Pays du numéro · ${selected.label}")
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = { onValueChange(it.take(64)) },
+            label = { Text("Numéro de téléphone") },
+            placeholder = { Text(if (selected.code == "CI") "07 00 00 00 00" else "Avec ou sans indicatif") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (choosingCountry) {
+        AlertDialog(
+            onDismissRequest = { choosingCountry = false },
+            title = { Text("Pays du numéro") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = search, onValueChange = { search = it }, singleLine = true,
+                        label = { Text("Rechercher un pays ou un indicatif") })
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(countries.filter { it.label.contains(search.trim(), ignoreCase = true) }, key = { it.code }) { country ->
+                            TextButton(onClick = {
+                                AppState.authPhoneCountry = country.code
+                                choosingCountry = false
+                            }, modifier = Modifier.fillMaxWidth()) { Text(country.label) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingCountry = false }) { Text("Fermer") } },
+        )
     }
 }
 
@@ -349,7 +401,7 @@ private fun OtpChannelPicker(selected: String, onSelect: (String) -> Unit) {
 @Composable
 fun LoginScreen(nav: NavActions) {
     val scope = rememberCoroutineScope()
-    var phone by remember { mutableStateOf(AppState.authPhone) }
+    var phone by rememberSaveable { mutableStateOf(AppState.authPhone) }
     var channel by remember { mutableStateOf("whatsapp") }
     var email by remember { mutableStateOf(AppState.authEmail) }
     var busy by remember { mutableStateOf(false) }
@@ -359,14 +411,14 @@ fun LoginScreen(nav: NavActions) {
         Auth.refreshOtpChannels()?.let { channel = it.defaultChannel }
     }
     fun connect(number: String = phone) {
-        if (busy) return
+        if (busy || number.none { it.isDigit() }) return
         busy = true
         scope.launch {
             try {
                 AppState.authPhone = number
                 AppState.authEmail = email
                 AppState.authOtpChannel = channel
-                if (Auth.login(Auth.normalizePhone(number), channel, email.takeIf { it.isNotBlank() })) {
+                if (Auth.login(number, channel, email.takeIf { it.isNotBlank() })) {
                     if (AppState.authChallengeId != null) nav.go(Routes.Otp) else nav.enterApp()
                 }
             } finally { busy = false }
@@ -382,7 +434,7 @@ fun LoginScreen(nav: NavActions) {
             Text("Content de vous revoir", fontFamily = Schibsted, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = AkColors.Ink)
             Text("Connectez-vous avec un code de vérification.", fontFamily = Hanken, fontSize = 13.5.sp, color = AkColors.Muted)
             Spacer(Modifier.height(30.dp))
-            PhoneField(value = phone, onValueChange = { phone = it })
+            AuthPhoneField(value = phone, onValueChange = { phone = it }, enabled = !busy)
             if (AppState.otpWhatsappEnabled && AppState.otpEmailEnabled && !AppState.otpDemo) {
                 Spacer(Modifier.height(14.dp))
                 OtpChannelPicker(channel) { channel = it }
@@ -395,7 +447,7 @@ fun LoginScreen(nav: NavActions) {
             AppState.authError?.let { Text(it, color = AkColors.Orange, modifier = Modifier.padding(top = 14.dp)) }
             Spacer(Modifier.height(20.dp))
             PrimaryButton(if (busy) "Connexion…" else "Se connecter", Modifier.fillMaxWidth(),
-                color = if (busy) AkColors.Border else AkColors.Green, trailingIcon = null, onClick = { connect() })
+                color = if (busy || phone.none { it.isDigit() }) AkColors.Border else AkColors.Green, trailingIcon = null, onClick = { connect() })
         }
         Column(Modifier.fillMaxWidth().padding(bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.Center) {
@@ -491,7 +543,7 @@ fun OtpScreen(nav: NavActions) {
     var resendSec by remember { mutableIntStateOf(60) }
     var sending by remember { mutableStateOf(false) }
     var verifying by remember { mutableStateOf(false) }
-    val destination = AppState.authDestination.ifBlank { Auth.maskPhone(Auth.normalizePhone(AppState.authPhone)) }
+    val destination = AppState.authDestination
     val channelLabel = if (AppState.authOtpChannel == "email") "e-mail" else "WhatsApp"
 
     // Le premier code a déjà été envoyé par login/signup. Aucun second envoi à l'ouverture.

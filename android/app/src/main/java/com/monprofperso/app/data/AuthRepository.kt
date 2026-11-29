@@ -20,11 +20,6 @@ object Auth {
         return if (digits.length == 10 && digits.startsWith("0")) "+225$digits" else "+$digits"
     }
 
-    fun maskPhone(e164: String): String {
-        val digits = e164.filter { it.isDigit() }
-        return if (digits.length < 8) e164 else "+${digits.take(5)} ** ** ${digits.takeLast(2)}"
-    }
-
     private fun apiFailure(error: Throwable): ApiFailureDto? = if (error is HttpException) runCatching {
         error.response()?.errorBody()?.source()?.peek()?.use { Gson().fromJson(it.readUtf8(), ApiFailureDto::class.java) }
     }.getOrNull() else null
@@ -87,6 +82,7 @@ object Auth {
             AppState.otpTtlMinutes = channels.ttlMinutes
             AppState.otpWhatsappEnabled = channels.whatsapp
             AppState.otpEmailEnabled = channels.email
+            channels.phoneCountries?.takeIf { it.isNotEmpty() }?.let { AppState.authPhoneCountries = it }
         }
     } catch (error: Exception) {
         if (error is CancellationException) throw error
@@ -100,7 +96,7 @@ object Auth {
         TokenStore.clear()
         AppState.authRole = null
         return try {
-            val body = mutableMapOf("phone" to phone, "channel" to channel)
+            val body = mutableMapOf("phone" to phone.trim(), "phoneCountry" to AppState.authPhoneCountry, "channel" to channel)
             email?.takeIf { it.isNotBlank() }?.let { body["email"] = it.trim() }
             acceptResponse(Api.service.login(body))
             true
@@ -116,7 +112,8 @@ object Auth {
         return try {
             require(consent && consentVersion.isNotBlank()) { "Consultez et acceptez les conditions à jour." }
             val body = mutableMapOf(
-                "fullName" to fullName.trim(), "phone" to phone, "role" to apiRole[roleIndex.coerceIn(0, 2)],
+                "fullName" to fullName.trim(), "phone" to phone.trim(), "phoneCountry" to AppState.authPhoneCountry,
+                "role" to apiRole[roleIndex.coerceIn(0, 2)],
                 "consent" to consent.toString(), "parentalConsent" to parentalConsent.toString(),
                 "consentVersion" to consentVersion,
             )
@@ -186,6 +183,7 @@ object Auth {
         AppState.selectedCourseId = null
         AppState.selectedTeacherId = 0
         AppState.authPhone = ""
+        AppState.authPhoneCountry = "CI"
         AppState.authEmail = ""
         AppState.authFullName = ""
         AppState.bkTeacherName = ""

@@ -65,6 +65,10 @@ export async function deletionBlockers(db: Db, userId: number): Promise<Deletion
   const payments = await count(`SELECT count(*) FROM payments p JOIN courses c ON c.id=p.course_id
     WHERE (p.user_id=$1 OR c.teacher_id=$2) AND p.status IN ('pending','otp_required')`, [userId, user.teacher_id]);
   if (payments) result.push({ code: "pending_payments", count: payments, message: "Des paiements attendent encore une confirmation du prestataire." });
+  const commercialOrders = await count(`SELECT count(*) FROM commerce_orders WHERE user_id=$1 AND
+    (status='review' OR (status='pending' AND provider_requested_at IS NOT NULL AND expires_at>now()))`, [userId]);
+  if (commercialOrders) result.push({ code: "commercial_order_pending", count: commercialOrders,
+    message: "Des commandes doivent encore être vérifiées ou traitées." });
   const operations = await count(`SELECT count(*) FROM finance_operations o LEFT JOIN courses c ON c.id=o.course_id
     WHERE (c.user_id=$1 OR o.teacher_id=$2)
     AND (o.status IN ('requested','approved') OR COALESCE((to_jsonb(o)->>'needs_review')::boolean,false))`, [userId, user.teacher_id]);
@@ -108,7 +112,9 @@ async function anonymize(db: Db, userId: number, requestId: number, actorId: num
   await db.query("DELETE FROM otp_codes WHERE destination=$1 OR destination=$2", [user.phone, user.email]);
   await db.query("DELETE FROM payment_accounts WHERE user_id=$1", [userId]);
   await db.query("DELETE FROM notifications WHERE user_id=$1", [userId]);
+  await db.query("DELETE FROM course_messages WHERE sender_id=$1", [userId]);
   await db.query("DELETE FROM referrals WHERE user_id=$1", [userId]);
+  await db.query("DELETE FROM referral_redemptions WHERE user_id=$1", [userId]);
   await db.query("DELETE FROM progress_subjects WHERE user_id=$1", [userId]);
   await db.query("DELETE FROM user_subscriptions WHERE user_id=$1", [userId]);
   await db.query("DELETE FROM children WHERE user_id=$1", [userId]);
@@ -227,12 +233,15 @@ router.get("/account/export", requireRecentAuth, wrap(async (_req, res) => {
       transactions: await rows("SELECT * FROM transactions WHERE user_id=$1 ORDER BY id"),
       paymentAccounts: await rows("SELECT * FROM payment_accounts WHERE user_id=$1 ORDER BY id"),
       subscriptions: await rows("SELECT * FROM user_subscriptions WHERE user_id=$1 ORDER BY id"),
+      orders: await rows("SELECT id,group_id,plan_id,title,amount,provider,status,reference,created_at,confirmed_at,valid_until FROM commerce_orders WHERE user_id=$1 ORDER BY created_at"),
       referrals: await rows("SELECT * FROM referrals WHERE user_id=$1 ORDER BY id"),
+      referralRedemptions: await rows("SELECT created_at FROM referral_redemptions WHERE user_id=$1"),
       progress: await rows("SELECT * FROM progress_subjects WHERE user_id=$1 ORDER BY id"),
       financeOperations: await rows(`SELECT o.id,o.kind,o.course_id,o.amount,o.currency,o.status,o.reason,o.provider,
         o.provider_reference,o.created_at,o.verified_at FROM finance_operations o LEFT JOIN courses c ON c.id=o.course_id
         WHERE c.user_id=$1 OR o.teacher_id=$2 ORDER BY o.id`, [id,user.teacher_id]),
       notifications: await rows("SELECT * FROM notifications WHERE user_id=$1 ORDER BY id"),
+      messages: await rows("SELECT id,course_id,body,sent_at FROM course_messages WHERE sender_id=$1 ORDER BY id"),
       applications: await rows(`SELECT id,full_name,phone,email,subjects,location,price_per_hour,bio,experience,
         levels,formats,programs,status,created_at,id_card_file_name,diploma_file_name,photo_file_name
         FROM teacher_applications WHERE user_id=$1 OR phone=$2 ORDER BY id`, [id, user.phone]),

@@ -2,9 +2,14 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { createHmac } from "crypto";
 import { pool } from "./db";
 import { currentUserId, requireAdmin, requireRecentAuth, isDemoMode, normalizeAuthPhone } from "./auth";
+import { readAuthPhone } from "./authPhones";
+import { ValidationError } from "./validate";
 import { getOtpChannels, loadOtpSettings } from "./otp";
 import { currentConsentVersion } from "./consent";
 import { r2Ready } from "./storage";
+import { PISPI_KEYS, piSpiAvailable } from "./pispi";
+import { commerceEnabled, paystackCheckoutAvailable } from "./commerce";
+import { referralsEnabled } from "./referrals";
 
 export const OPERATION_SETTINGS = ["company_name", "registration_number", "company_address", "privacy_email",
   "hosting_location", "retention_policy", "cancellation_policy", "refund_policy", "payout_policy"] as const;
@@ -19,10 +24,10 @@ const VALIDATION_TITLES: Record<string, string> = {
 
 export function capabilities() {
   return {
-    individualCourses: true, needs: true, courseOperations: true, groups: false, subscriptions: false,
-    messaging: false, onlineCourses: process.env.ONLINE_COURSES_ENABLED === "true", integratedVideo: false,
-    agenda: true, reviews: true, progress: true, referrals: false, payouts: true,
-    accountDeletion: true, accountExport: true,
+    individualCourses: true, needs: true, courseOperations: true, groups: commerceEnabled("group"), subscriptions: commerceEnabled("subscription"),
+    messaging: process.env.MESSAGING_ENABLED === "true", onlineCourses: process.env.ONLINE_COURSES_ENABLED === "true", integratedVideo: false,
+    agenda: true, reviews: true, progress: true, referrals: referralsEnabled(), payouts: true,
+    accountDeletion: true, accountExport: true, paystackCheckout: paystackCheckoutAvailable(), piSpiCheckout: piSpiAvailable(),
   };
 }
 
@@ -68,9 +73,9 @@ const meaningful = (value: string) => value.trim().length >= 3 && !/⟨|⟩|GENE
  */
 export async function configurationFingerprint(): Promise<string> {
   const keys = ["NODE_ENV", "APP_ENV", "DEMO_MODE", "PAYSTACK_MOCK", "PAYSTACK_SECRET_KEY", "PAYSTACK_PUBLIC_KEY",
-    "PUBLIC_WEB_URL", "CORS_ALLOWED_ORIGINS", "TRUST_PROXY", "ONLINE_COURSES_ENABLED", "WORKER_ENABLED",
+    "PUBLIC_WEB_URL", "CORS_ALLOWED_ORIGINS", "TRUST_PROXY", "ONLINE_COURSES_ENABLED", "MESSAGING_ENABLED", "REFERRALS_ENABLED", "GROUPS_ENABLED", "SUBSCRIPTIONS_ENABLED", "WORKER_ENABLED",
     "NOTIFICATIONS_ENABLED", "R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
-    "PGHOST", "PGPORT", "PGUSER", "PGDATABASE"];
+    "PGHOST", "PGPORT", "PGUSER", "PGDATABASE", ...PISPI_KEYS];
   const settings = (await pool.query(`SELECT key,value FROM app_settings WHERE key=ANY($1::text[]) ORDER BY key`,
     [["commission_pct", "contact_email", "contact_phone", ...OPERATION_SETTINGS.map((key) => `operations_${key}`)]])).rows;
   const legal = (await pool.query("SELECT slug,revision_id FROM legal_documents ORDER BY slug")).rows;
@@ -144,9 +149,12 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
 export async function launchGate(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (process.env.NODE_ENV !== "production" || req.method !== "POST") { next(); return; }
   const path = req.path.toLowerCase().replace(/\/$/, "");
-  if (!["/auth/signup", "/bookings", "/needs", "/needs/public", "/teacher-applications", "/payments/charge-mobile"].includes(path)) { next(); return; }
+  const courseMessage = /^\/courses\/\d+\/messages$/.test(path);
+  const referralAction = ["/referral/code", "/referral/redeem"].includes(path);
+  const newOrder = path === "/commerce/orders";
+  if (!newOrder && !courseMessage && !referralAction && !["/auth/signup", "/bookings", "/needs", "/needs/public", "/teacher-applications", "/payments/charge-mobile"].includes(path)) { next(); return; }
   try {
-    if (res.locals.userId && ["/bookings", "/needs", "/payments/charge-mobile"].includes(path)) {
+    if (res.locals.userId && (newOrder || courseMessage || referralAction || ["/bookings", "/needs", "/payments/charge-mobile"].includes(path))) {
       const user = (await pool.query("SELECT consent_version,consent_at FROM users WHERE id=$1 AND deleted_at IS NULL", [res.locals.userId])).rows[0];
       if (!user?.consent_at || user.consent_version !== await currentConsentVersion()) {
         res.status(409).json({ error: "consent_required", message: "Les conditions ont été mises à jour. Relisez-les et acceptez-les dans les paramètres de votre compte avant de continuer." }); return;
@@ -170,8 +178,9 @@ async function isLaunchTester(req: Request, res: Response): Promise<boolean> {
     const row = (await pool.query("SELECT phone FROM users WHERE id=$1 AND deleted_at IS NULL AND phone_verified_at IS NOT NULL", [res.locals.userId])).rows[0];
     return Boolean(row && configured.includes(normalizeAuthPhone(row.phone)));
   }
-  return req.path.toLowerCase().replace(/\/$/, "") === "/auth/signup"
-    && typeof req.body?.phone === "string" && configured.includes(normalizeAuthPhone(req.body.phone));
+  if (req.path.toLowerCase().replace(/\/$/, "") !== "/auth/signup") return false;
+  try { return configured.includes(readAuthPhone(req.body)); }
+  catch (error) { if (error instanceof ValidationError) return false; throw error; }
 }
 
 /** Persistent IP quotas are checked before parsing large public form uploads. */

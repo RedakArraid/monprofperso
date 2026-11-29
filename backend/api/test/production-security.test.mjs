@@ -260,3 +260,160 @@ test('worker : une erreur de stockage invalide le cycle puis une reprise rétabl
   state = (await pool.query("SELECT last_error,last_success_at FROM worker_heartbeats WHERE worker='operations'")).rows[0];
   assert.equal(state.last_error,null); assert.ok(state.last_success_at);
 });
+
+test('messagerie : conversation privée, reprise idempotente et lecture après annulation', async () => {
+  process.env.MESSAGING_ENABLED = 'true';
+  try {
+    const parent = await user(), outside = await user(), teacherUser = await user('teacher');
+    const teacher = (await pool.query("INSERT INTO teachers(initials,name,subjects,location,price_per_hour,rating,reviews_count) VALUES('MC','Prof test','Maths','Abidjan',5000,0,0) RETURNING id")).rows[0];
+    await pool.query('UPDATE users SET teacher_id=$1 WHERE id=$2',[teacher.id,teacherUser.id]);
+    const course = (await pool.query(`INSERT INTO courses(user_id,teacher_id,teacher_name,subject,level,day_label,day_num,time,duration,
+      format,price,status,lifecycle_status,payment_status,accepted)
+      VALUES($1,$2,'Prof test','Maths','3e','SAM','12','12h','1h','home',5000,'upcoming','scheduled','pending',true) RETURNING id`,[parent.id,teacher.id])).rows[0];
+    const path = `/api/courses/${course.id}/messages`;
+    for (const account of [outside, operator]) assert.equal((await request(path,account,undefined,'GET')).status,404);
+    const body = { body:'Créneau confirmé', idempotencyKey:'local-messaging-test-1234' };
+    const attempts = await Promise.all([request(path,parent,body),request(path,parent,body)]);
+    assert.deepEqual(attempts.map(r => r.status),[201,201]);
+    assert.equal(attempts[0].body.id,attempts[1].body.id);
+    assert.equal((await request(path,parent,{ ...body, body:'Texte modifié' })).status,409);
+    const received = (await request(path,teacherUser,undefined,'GET')).body;
+    assert.equal(received.messages.length,1);
+    assert.equal(received.messages[0].body,body.body);
+    assert.equal(received.messages[0].mine,false);
+    const notices = (await pool.query("SELECT text FROM notifications WHERE user_id=$1 AND icon='chat'",[teacherUser.id])).rows;
+    assert.equal(notices.length,1);
+    assert.ok(!notices[0].text.includes(body.body));
+    await pool.query("UPDATE courses SET lifecycle_status='cancelled' WHERE id=$1",[course.id]);
+    assert.equal((await request(path,parent,{ ...body,idempotencyKey:'local-messaging-test-5678' })).status,409);
+    assert.equal((await request(path,teacherUser,undefined,'GET')).body.canSend,false);
+  } finally {
+    process.env.MESSAGING_ENABLED = 'false';
+  }
+});
+
+test('parrainage : comptes vérifiés et une seule attribution même en cas de concurrence', async () => {
+  process.env.REFERRALS_ENABLED = 'true';
+  try {
+    const sponsor = await user('parent',true), other = await user('parent',true);
+    const referred = await user('parent',true), unverified = await user();
+    assert.equal((await request('/api/referral/code',unverified)).status,409);
+    const codes = await Promise.all([request('/api/referral/code',sponsor),request('/api/referral/code',sponsor)]);
+    const { code } = codes[0].body;
+    assert.match(code,/^[0-9A-F]{16}$/);
+    assert.equal(codes[1].body.code,code);
+    assert.equal((await request('/api/referral/redeem',sponsor,{ code })).status,400);
+    assert.equal((await request('/api/referral/redeem',unverified,{ code })).status,409);
+    const claims = await Promise.all([request('/api/referral/redeem',referred,{ code }),request('/api/referral/redeem',referred,{ code })]);
+    assert.ok(claims.every(result => result.status === 200 && result.body.redeemed));
+    const alternate = (await request('/api/referral/code',other)).body.code;
+    assert.equal((await request('/api/referral/redeem',referred,{ code:alternate })).status,409);
+    const summary = (await request('/api/referral',sponsor,undefined,'GET')).body;
+    assert.equal(summary.referred,1);
+    assert.equal(summary.earned,0);
+  } finally {
+    process.env.REFERRALS_ENABLED = 'false';
+  }
+});
+
+test('commandes : la publication filtre le catalogue et une place ne peut pas être vendue deux fois', async () => {
+  process.env.GROUPS_ENABLED = 'true';
+  try {
+    const first = await user('parent',true), second = await user('student',true);
+    const group = (await pool.query(`INSERT INTO group_courses(tag,tag_accent,title,detail,price,capacity,delivery_notes)
+      VALUES('TEST','green','Groupe de recette','Une seule place',0,1,'Information réservée aux inscrits') RETURNING id`)).rows[0];
+    const byId = `/api/groups/${group.id}`;
+    assert.equal((await request(byId,undefined,undefined,'GET')).status,404);
+    assert.equal((await request(`/api/admin/groups/${group.id}/publication`,operator,{ published:true },'PUT')).status,200);
+    const payload = {type:'group',productId:group.id};
+    const [a,b] = await Promise.all([request('/api/commerce/orders',first,payload),request('/api/commerce/orders',second,payload)]);
+    assert.deepEqual([a.status,b.status].sort(),[200,409]);
+    const [winner,loser,order] = a.status === 200 ? [first,second,a.body] : [second,first,b.body];
+    assert.equal(order.status,'confirmed');
+    assert.equal(order.deliveryNotes,'Information réservée aux inscrits');
+    assert.equal((await request(byId,undefined,undefined,'GET')).body.delivery_notes,undefined);
+    assert.equal((await request('/api/commerce/orders',winner,payload)).body.id,order.id);
+    assert.equal((await request('/api/commerce/orders/' + order.id,loser,undefined,'GET')).status,404);
+    assert.equal((await request(byId,undefined,undefined,'GET')).body.places_left,0);
+    assert.equal((await request(`/api/admin/groups/${group.id}`,operator,{capacity:0},'PUT')).status,409);
+  } finally {
+    process.env.GROUPS_ENABLED = 'false';
+  }
+});
+
+test('formule : activation à durée définie, groupe inclus et droits après expiration', async () => {
+  process.env.GROUPS_ENABLED = 'true';
+  process.env.SUBSCRIPTIONS_ENABLED = 'true';
+  try {
+    const parent = await user('parent',true), second = await user('parent',true);
+    const created = await request('/api/admin/subscription/plans',operator,{name:'Formule de recette',detail:'Un groupe inclus',price:0,durationDays:30});
+    assert.equal(created.status,201);
+    const plan = created.body;
+    assert.ok(!(await request('/api/subscription/plans',undefined,undefined,'GET')).body.some(row => row.id === plan.id));
+    assert.equal((await request(`/api/admin/subscription/plans/${plan.id}/publication`,operator,{published:true},'PUT')).status,200);
+    const group = (await pool.query(`INSERT INTO group_courses(tag,tag_accent,title,detail,price,capacity,published,subscription_plan_id)
+      VALUES('TEST','green','Groupe de formule','Groupe inclus',0,2,true,$1) RETURNING id`,[plan.id])).rows[0];
+    const groupBody = {type:'group',productId:group.id};
+    const planBody = {type:'subscription',productId:plan.id};
+    assert.equal((await request('/api/commerce/orders',parent,groupBody)).body.error,'subscription_required');
+    const subscription = (await request('/api/commerce/orders',parent,planBody)).body;
+    assert.equal(subscription.status,'confirmed');
+    assert.ok(Date.parse(subscription.validUntil) > Date.now() + 29*86400_000);
+    assert.equal((await request('/api/subscription/mine',parent,undefined,'GET')).body.plan,plan.name);
+    assert.equal((await request('/api/commerce/orders',parent,groupBody)).body.status,'confirmed');
+    await request('/api/commerce/orders',second,planBody);
+    await pool.query("UPDATE commerce_orders SET valid_until=now()-interval '1 day' WHERE user_id=$1 AND plan_id=$2",[second.id,plan.id]);
+    assert.equal((await request('/api/subscription/mine',second,undefined,'GET')).body.status,'inactive');
+    assert.equal((await request('/api/commerce/orders',second,groupBody)).body.error,'subscription_required');
+  } finally {
+    process.env.GROUPS_ENABLED = 'false';
+    process.env.SUBSCRIPTIONS_ENABLED = 'false';
+  }
+});
+
+test('Paystack : aucune offre payante sans prestataire et aucun droit sans preuve correspondante', async () => {
+  process.env.SUBSCRIPTIONS_ENABLED = 'true';
+  const { settleCommercePaystack } = require('../dist/commerce.js');
+  try {
+    const parent = await user('parent',true);
+    const { id: planId } = (await pool.query(`INSERT INTO subscription_plans(name,detail,price,duration_days,published)
+      VALUES('Formule payante','Accès de recette',5000,30,true) RETURNING id`)).rows[0];
+    const payload = {type:'subscription',productId:planId,provider:'paystack',email:'facturation@example.test'};
+    assert.equal((await request('/api/commerce/orders',parent,payload)).status,503);
+    process.env.PAYSTACK_SECRET_KEY = 'sk_test_local_proof_only';
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID(), reference = 'mpp-order-' + id;
+    await pool.query(`INSERT INTO commerce_orders(id,user_id,plan_id,title,duration_days,amount,status,reference,provider,expires_at)
+      VALUES($1,$2,$3,'Formule payante',30,5000,'pending',$4,'paystack',now()+interval '20 minutes')`,[id,parent.id,planId,reference]);
+    const proof = { reference, status:'success', domain:'test', currency:'XOF', amount:500000 };
+    for (const mismatch of [{ status:'pending' }, { domain:'live' }, { amount:20 }, { currency:'EUR' }]) {
+      await settleCommercePaystack(reference,{ ...proof,...mismatch });
+      assert.equal((await request('/api/commerce/orders/' + id,parent,undefined,'GET')).body.status,'pending');
+    }
+    await Promise.all([settleCommercePaystack(reference,proof),settleCommercePaystack(reference,proof)]);
+    assert.equal((await request('/api/commerce/orders/' + id,parent,undefined,'GET')).body.status,'confirmed');
+
+    const late = randomUUID(), lateReference = 'mpp-order-' + late;
+    await pool.query(`INSERT INTO commerce_orders(id,user_id,plan_id,title,duration_days,amount,status,reference,provider,expires_at)
+      VALUES($1,$2,$3,'Formule payante',30,5000,'pending',$4,'paystack',now()-interval '1 minute')`,[late,parent.id,planId,lateReference]);
+    await settleCommercePaystack(lateReference,{ ...proof, reference:lateReference });
+    const state = (await request('/api/commerce/orders/' + late,parent,undefined,'GET')).body;
+    assert.equal(state.status,'review');
+    assert.equal(state.validUntil,null);
+  } finally {
+    process.env.SUBSCRIPTIONS_ENABLED = 'false';
+    process.env.PAYSTACK_SECRET_KEY = '';
+  }
+});
+
+test('PI-SPI : seule une preuve irrévocable concordante crédite le bon commerçant', () => {
+  const { validPiSpiProof } = require('../dist/pispi.js');
+  const merchant = '41235678-abcd-45ef-a123-1234567890ab', tx = 'd45612378abcd4569';
+  const demand = { statut:'IRREVOCABLE', end2endId:'ESNB00120230221103000KXvozkpNvhUk9e', montant:2000, payeAlias:merchant, txId:tx };
+  const receipt = { ...demand, txId:'avis-paiement' };
+  assert.equal(validPiSpiProof(demand,receipt,tx,2000,merchant),true);
+  for (const changed of [{ statut:'ENVOYE' }, { montant:2500 }, { payeAlias:'autre' }, { end2endId:'autre' }]) {
+    assert.equal(validPiSpiProof(demand,{ ...receipt,...changed },tx,2000,merchant),false);
+  }
+  assert.equal(validPiSpiProof({ ...demand, txId:'autre' },receipt,tx,2000,merchant),false);
+});

@@ -5,6 +5,7 @@ import { applyMigrations } from "./migrations";
 import { api } from "./routes";
 import { pool, waitForDb } from "./db";
 import { requestLogger, notFound, errorHandler } from "./http";
+import { settleCommercePaystack } from "./commerce";
 import { handlePaystackWebhook, validatePaymentConfiguration } from "./payments";
 import { bootstrapProductionAdmin } from "./adminBootstrap";
 import { productionReadiness, limitPublicForms } from "./production";
@@ -36,7 +37,7 @@ app.post(
   async (req, res) => {
     try {
       const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? ""));
-      await handlePaystackWebhook(raw, req.headers["x-paystack-signature"] as string | undefined);
+      await handlePaystackWebhook(raw, req.headers["x-paystack-signature"] as string | undefined, settleCommercePaystack);
       res.status(200).json({ ok: true });
     } catch (e: any) {
       const code = [400, 401, 503].includes(e?.statusCode) ? e.statusCode : 500;

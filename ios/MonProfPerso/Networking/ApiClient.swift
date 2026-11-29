@@ -180,6 +180,8 @@ struct GroupDTO: Codable, Identifiable {
     let kind: String
     let start_date: String?
     let end_date: String?
+    let subscription_plan_id: Int?
+    let program: [String]?
 
     var isTagGreen: Bool { tag_accent != "orange" }
     var isTeacherGreen: Bool { teacher_accent != "orange" }
@@ -189,6 +191,30 @@ struct GroupDTO: Codable, Identifiable {
         guard isStage, let s = start_date, let e = end_date else { return nil }
         return "\(s) → \(e)"
     }
+}
+
+struct CommerceOrderDTO: Codable, Identifiable {
+    let id: String
+    let groupId: Int?
+    let planId: Int?
+    let title: String
+    let status: String
+    let deliveryNotes: String?
+    let validUntil: String?
+
+    var label: String {
+        switch status {
+        case "confirmed": return "Confirmée"
+        case "review": return "Paiement reçu, vérification en cours"
+        case "expired": return "Réservation expirée"
+        default: return "En attente"
+        }
+    }
+}
+
+struct SubscriptionStatusDTO: Codable {
+    let plan: String?
+    let validUntil: String?
 }
 
 struct BookingResult: Codable {
@@ -326,6 +352,25 @@ struct CourseFinanceDTO: Codable {
     let teacherReleasable, teacherReserved, teacherPaid: Int
     let reviewRequired: Bool
 }
+struct ReferralDTO: Codable {
+    let code: String
+    let referred: Int
+    let redeemed: Bool
+}
+
+struct CourseMessageDTO: Codable, Identifiable {
+    let id: Int
+    let body: String
+    let mine: Bool
+    let sentAt: String
+}
+
+struct CourseMessagePageDTO: Codable {
+    let messages: [CourseMessageDTO]
+    let nextBefore: Int?
+    let canSend: Bool
+}
+
 struct CourseDetailsDTO: Codable {
     let course: CourseDTO
     let contacts: CourseContactsDTO
@@ -435,6 +480,13 @@ enum AuthResult {
     case challenge(OtpChallenge)
 }
 
+struct AuthPhoneCountry: Codable, Identifiable {
+    let code, name, callingCode: String
+
+    var id: String { code }
+    var label: String { "\(name) (\(callingCode))" }
+}
+
 struct OtpChannelsDTO: Codable {
     let demo: Bool
     let whatsapp: Bool
@@ -443,6 +495,7 @@ struct OtpChannelsDTO: Codable {
     let codeLength: Int
     let ttlMinutes: Int
     let consentVersion: String?
+    let phoneCountries: [AuthPhoneCountry]?
 }
 
 struct TeacherApplicationResultDTO: Codable {
@@ -543,14 +596,17 @@ struct ApiClient {
         return "+225 \(a) \(b) ** ** \(last)"
     }
 
+    func otpChannels() async throws -> OtpChannelsDTO { try await get("api/auth/otp-channels") }
+
     func refreshOtpChannels(router: Router) async {
-        if let c: OtpChannelsDTO = try? await get("api/auth/otp-channels") {
+        if let c = try? await otpChannels() {
             await MainActor.run {
                 router.otpDemo = c.demo
                 router.otpCodeLength = c.codeLength
                 router.otpTtlMinutes = c.ttlMinutes
                 router.otpWhatsappEnabled = c.whatsapp
                 router.otpEmailEnabled = c.email
+                if let countries = c.phoneCountries, !countries.isEmpty { router.authPhoneCountries = countries }
                 if c.defaultChannel == "email" || c.defaultChannel == "whatsapp" {
                     router.authOtpChannel = c.defaultChannel
                 }
@@ -559,7 +615,7 @@ struct ApiClient {
     }
 
     func currentConsentVersion() async throws -> String {
-        let channels: OtpChannelsDTO = try await get("api/auth/otp-channels")
+        let channels = try await otpChannels()
         guard let version = channels.consentVersion, !version.isEmpty else { throw ApiError.invalidResponse }
         return version
     }
@@ -582,17 +638,17 @@ struct ApiClient {
         return .challenge(OtpChallenge(challengeId: id, channel: channel, destination: destination, expiresInMinutes: expires))
     }
 
-    func login(phone: String, channel: String = "whatsapp", email: String? = nil) async throws -> AuthResult {
-        var body: [String: Any] = ["phone": phone, "channel": channel]
+    func login(phone: String, phoneCountry: String = "CI", channel: String = "whatsapp", email: String? = nil) async throws -> AuthResult {
+        var body: [String: Any] = ["phone": phone, "phoneCountry": phoneCountry, "channel": channel]
         if let email, !email.isEmpty { body["email"] = email }
         return try authResult(try await request("api/auth/login", method: "POST", json: body))
     }
 
-    func signup(fullName: String, phone: String, roleIndex: Int,
+    func signup(fullName: String, phone: String, phoneCountry: String = "CI", roleIndex: Int,
                 consent: Bool, parentalConsent: Bool, consentVersion: String, email: String? = nil) async throws -> AuthResult {
         guard consent, !consentVersion.isEmpty else { throw ApiError.legalConsent("consent_required", nil) }
         let role = Self.apiRoles[min(max(roleIndex, 0), 2)]
-        var body: [String: Any] = ["fullName": fullName, "phone": phone, "role": role,
+        var body: [String: Any] = ["fullName": fullName, "phone": phone, "phoneCountry": phoneCountry, "role": role,
                                   "channel": "whatsapp", "consent": consent, "parentalConsent": parentalConsent, "consentVersion": consentVersion]
         if let email, !email.isEmpty { body["email"] = email }
         return try authResult(try await request("api/auth/signup", method: "POST", json: body))
@@ -649,7 +705,19 @@ struct ApiClient {
     func updateAccountPreferences(whatsapp: Bool, email: Bool) async throws -> NotificationPreferencesDTO {
         try JSONDecoder().decode(NotificationPreferencesDTO.self, from: try await request("api/account/preferences", method: "PUT", json: ["notificationsWhatsapp": whatsapp, "notificationsEmail": email]))
     }
+    func referral() async throws -> ReferralDTO { try await get("api/referral") }
+    func updateReferral(code: String? = nil) async throws -> ReferralDTO {
+        let path = code == nil ? "api/referral/code" : "api/referral/redeem"
+        return try JSONDecoder().decode(ReferralDTO.self, from: try await request(path, method: "POST", json: code.map { ["code": $0] }))
+    }
     func courseDetails(_ id: Int) async throws -> CourseDetailsDTO { try await get("api/courses/\(id)") }
+    func courseMessages(_ id: Int, before: Int? = nil) async throws -> CourseMessagePageDTO {
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await get("api/courses/\(id)/messages", query: query)
+    }
+    func sendCourseMessage(_ id: Int, body: String, key: String) async throws {
+        _ = try await request("api/courses/\(id)/messages", method: "POST", json: ["body": body, "idempotencyKey": key])
+    }
     func updateCourseDetails(_ id: Int, body: [String: Any]) async throws {
         _ = try await request("api/courses/\(id)/details", method: "PUT", json: body)
     }
@@ -696,6 +764,13 @@ struct ApiClient {
     }
     func progress() async throws -> ProgressDTO { try await get("api/progress") }
     func groups() async throws -> [GroupDTO] { try await get("api/groups") }
+    func group(_ id: Int) async throws -> GroupDTO { try await get("api/groups/\(id)") }
+    func commerceOrders() async throws -> [CommerceOrderDTO] { try await get("api/commerce/orders") }
+    func joinGroup(_ id: Int) async throws -> CommerceOrderDTO {
+        let body: [String: Any] = ["type": "group", "productId": id]
+        return try JSONDecoder().decode(CommerceOrderDTO.self, from: try await request("api/commerce/orders", method: "POST", json: body))
+    }
+    func subscriptionStatus() async throws -> SubscriptionStatusDTO { try await get("api/subscription/mine") }
     func notifications() async throws -> [NotificationDTO] { try await get("api/notifications") }
     func markNotificationsRead() async throws { _ = try await request("api/notifications/read", method: "POST") }
     func unreadCount() async throws -> Int { (try await get("api/notifications/unread") as UnreadDTO).count }

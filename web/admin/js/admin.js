@@ -146,6 +146,7 @@ function resetLoginChallenge() {
   clearInterval(loginTimer);
   $("#otpFields").hidden = true;
   $("#otpActions").hidden = true;
+  $("#loginPhoneFields").hidden = false;
   $("#loginChannelFields").hidden = false;
   $("#phone").readOnly = false;
   $("#loginOtp").disabled = true;
@@ -174,6 +175,7 @@ function receiveLoginResponse(r) {
     loginResendAt = Date.now() + 60000;
     $("#otpFields").hidden = false;
     $("#otpActions").hidden = false;
+    $("#loginPhoneFields").hidden = true;
     $("#loginChannelFields").hidden = true;
     $("#phone").readOnly = true;
     $("#loginOtp").disabled = false;
@@ -237,11 +239,11 @@ $("#loginForm").addEventListener("submit", async (e) => {
         method: "POST", body: { challengeId: loginChallenge.challengeId, code: $("#loginOtp").value.trim() },
       }));
     } else {
-      const phone = normalizePhone($("#phone").value);
+      const phone = $("#phone").value.trim();
       if (!phone) throw new Error("Indiquez votre numéro administrateur.");
       const channel = $("#loginChannel").value;
       receiveLoginResponse(await api("/api/auth/login", {
-        method: "POST", body: { phone, channel, email: channel === "email" ? $("#loginEmail").value.trim() : undefined },
+        method: "POST", body: { phone, phoneCountry: $("#loginPhoneCountry").value, channel, email: channel === "email" ? $("#loginEmail").value.trim() : undefined },
       }));
     }
   } catch (ex) {
@@ -264,6 +266,7 @@ function logout() {
   $("#app").hidden = true;
   $("#login").hidden = false;
   $("#phone").value = "";
+  $("#loginPhoneCountry").value = "CI";
 }
 
 let adminUserId = null;
@@ -290,6 +293,13 @@ function enterApp(user) {
 async function boot() {
   try {
     const channels = await api("/api/auth/otp-channels");
+    const phoneCountries = asList(channels.phoneCountries);
+    if (phoneCountries.length) {
+      const countrySelect = $("#loginPhoneCountry");
+      const selected = countrySelect.value;
+      countrySelect.replaceChildren(...phoneCountries.map(({ code, name, callingCode }) => new Option(`${name} (${callingCode})`, code)));
+      countrySelect.value = selected;
+    }
     const select = $("#loginChannel");
     select.querySelector('[value="whatsapp"]').disabled = !channels.whatsapp && !channels.demo;
     select.querySelector('[value="email"]').disabled = !channels.email;
@@ -321,6 +331,7 @@ const VIEWS = {
   needs: { title: "Besoins parents", render: renderNeeds },
   teachers: { title: "Professeurs", render: renderTeachers },
   groups: { title: "Cours de groupe", render: renderGroups },
+  plans: { title: "Formules et commandes", render: renderCommerce },
   catalog: { title: "Matières & niveaux", render: renderCatalog },
   resources: { title: "Ressources pédagogiques", render: renderResources },
   legal: { title: "Documents légaux", render: renderLegal },
@@ -866,7 +877,7 @@ function teacherForm(t) {
  * Vue : Cours de groupe
  * ===================================================================== */
 async function renderGroups(root) {
-  const groups = asList(await api("/api/groups"));
+  const groups = asList(await api("/api/admin/groups"));
   root.innerHTML = `
     <div class="section-head">
       <h3>Cours de groupe <span class="count">${groups.length}</span></h3>
@@ -878,12 +889,53 @@ async function renderGroups(root) {
     </div>`;
   $("#addG").addEventListener("click", () => groupForm());
   root.querySelectorAll("[data-edit]").forEach((b) =>
-    b.addEventListener("click", () => groupForm(groups.find((g) => String(g.id) === b.dataset.edit))));
+    b.addEventListener("click", () => groupForm(groups.find((g) => String(g.id) === b.dataset.edit)).catch(e => toast(e.message, true))));
+  root.querySelectorAll("[data-group-publication]").forEach((button) =>
+    button.addEventListener("click", () => opForm(button.textContent, "Le groupe sera visible dans le catalogue si les cours en groupe sont activés.", "",
+      "Confirmer", () => api("/api/admin/groups/" + button.dataset.groupPublication + "/publication", {
+        method: "PUT", body: { published: button.dataset.published !== "true" },
+      }), () => renderGroups(root))));
   root.querySelectorAll("[data-del]").forEach((b) =>
     b.addEventListener("click", () => confirmDelete("ce cours de groupe", async () => {
       await api("/api/admin/groups/" + b.dataset.del, { method: "DELETE" });
       toast("Cours supprimé"); navigate("groups");
     })));
+}
+
+async function renderCommerce(root) {
+  const [plans, orders] = await Promise.all([
+    api("/api/admin/subscription/plans").then(asList), api("/api/admin/commerce/orders").then(asList),
+  ]);
+  const states = { pending: "En attente", confirmed: "Confirmée", review: "Paiement reçu, à traiter" };
+  root.innerHTML = `
+    <div class="section-head"><h3>Formules</h3><button class="btn btn-primary btn-sm" id="addPlan">Ajouter une formule</button></div>
+    <div class="list">${plans.map(plan => `<div class="row">
+      <div class="row-main"><div class="row-title">${esc(plan.name)}</div>
+        <div class="row-meta">${esc(plan.detail)} · ${fcfa(plan.price)} F CFA${plan.duration_days ? " · " + plan.duration_days + " jours" : ""}</div>
+      </div>
+      ${plan.duration_days ? `<button class="btn btn-ghost btn-sm" data-plan="${Number(plan.id)}" data-published="${plan.published}">${plan.published ? "Retirer du catalogue" : "Publier"}</button>` : ""}
+    </div>`).join("")}</div>
+    <div class="section-head"><h3>Commandes récentes</h3></div>
+    <div class="list">${orders.length ? orders.map(order => `<div class="row">
+      <div class="row-main"><div class="row-title">${esc(order.title)} · ${fcfa(order.amount)} F CFA</div>
+        <div class="row-meta">Compte ${Number(order.user_id)} · ${esc(states[order.status] || order.status)} · ${esc(order.provider_reference || order.reference)}</div>
+      </div>
+    </div>`).join("") : '<p class="empty">Aucune commande.</p>'}</div>`;
+  root.querySelectorAll("[data-plan]").forEach(button => button.addEventListener("click", () =>
+    opForm(button.textContent, "Les commandes existantes restent consultables.", "", "Confirmer",
+      () => api("/api/admin/subscription/plans/" + button.dataset.plan + "/publication", {
+        method: "PUT", body: { published: button.dataset.published !== "true" },
+      }), () => renderCommerce(root))));
+  $("#addPlan", root).addEventListener("click", () => opForm("Nouvelle formule",
+    "Associez ensuite la formule aux groupes qu’elle inclut.", `
+      <label>Nom<input name="name" maxlength="100" required></label>
+      <label>Services inclus<textarea name="detail" maxlength="1000" required></textarea></label>
+      <label>Prix en F CFA<input name="price" type="number" min="0" step="1" required></label>
+      <label>Durée en jours<input name="durationDays" type="number" min="1" max="366" step="1" required></label>`,
+    "Enregistrer le brouillon", data => api("/api/admin/subscription/plans", {
+      method: "POST", body: { name: String(data.get("name")).trim(), detail: String(data.get("detail")).trim(),
+        price: Number(data.get("price")), durationDays: Number(data.get("durationDays")) },
+    }), () => renderCommerce(root)));
 }
 
 function groupRow(g) {
@@ -898,12 +950,14 @@ function groupRow(g) {
     </div>
     <div class="row-actions">
       <button class="btn btn-ghost btn-sm" data-edit="${g.id}">Modifier</button>
+      <button class="btn btn-ghost btn-sm" data-group-publication="${g.id}" data-published="${g.published}">${g.published ? "Retirer du catalogue" : "Publier"}</button>
       <button class="btn btn-danger btn-sm" data-del="${g.id}">Suppr.</button>
     </div>
   </div>`;
 }
 
-function groupForm(g) {
+async function groupForm(g) {
+  const plans = g ? asList(await api("/api/admin/subscription/plans")).filter(plan => plan.duration_days) : [];
   const isEdit = !!g;
   g = g || {};
   const html = `
@@ -913,11 +967,15 @@ function groupForm(g) {
         <select id="g_tagAccent"><option value="orange"${g.tag_accent === "orange" ? " selected" : ""}>Orange</option><option value="green"${g.tag_accent !== "orange" ? " selected" : ""}>Vert</option></select></div>
       <div class="field full"><label>Titre *</label><input id="g_title" value="${esc(g.title || "")}" placeholder="Maths & Physique-Chimie"></div>
       <div class="field full"><label>Détail *</label><input id="g_detail" value="${esc(g.detail || "")}" placeholder="Terminale D · 8 semaines · Sam & Dim"></div>
-      <div class="field"><label>Prix (F)</label><input id="g_price" type="number" value="${g.price ?? 2000}"></div>
-      <div class="field"><label>Professeur</label><input id="g_teacher" value="${esc(g.teacher_name || "")}" placeholder="Koffi N'Guessan"></div>
-      <div class="field"><label>Inscrits</label><input id="g_enrolled" type="number" value="${g.enrolled ?? ""}"></div>
+      <div class="field full"><label for="g_delivery">Informations transmises aux inscrits</label>
+        <textarea id="g_delivery" maxlength="2000">${esc(g.delivery_notes || "")}</textarea></div>
+      <div class="field"><label>Prix (F)</label><input id="g_price" type="number" value="${g.price ?? ""}"></div>
+      <div class="field"><label>Professeur</label><input id="g_teacher" value="${esc(g.teacher_name || "")}"></div>
       <div class="field"><label>Capacité</label><input id="g_capacity" type="number" value="${g.capacity ?? ""}"></div>
-      <div class="field"><label>Places restantes</label><input id="g_places" type="number" value="${g.places_left ?? ""}"></div>
+      ${isEdit && plans.length ? `<div class="field"><label>Formule requise</label><select id="g_plan">
+        <option value="">Toutes les inscriptions</option>
+        ${plans.map(plan => `<option value="${Number(plan.id)}"${g.subscription_plan_id === plan.id ? " selected" : ""}>${esc(plan.name)}</option>`).join("")}
+      </select></div>` : ""}
       <div class="field"><label>Type</label>
         <select id="g_kind"><option value="regular"${g.kind !== "stage" ? " selected" : ""}>Cours régulier</option><option value="stage"${g.kind === "stage" ? " selected" : ""}>Stage vacances</option></select></div>
       <div class="field"><label>Début (stage)</label><input id="g_start" type="date" value="${g.start_date || ""}"></div>
@@ -937,18 +995,20 @@ function groupForm(g) {
         tagAccent: $("#g_tagAccent", back).value,
         title: $("#g_title", back).value.trim(),
         detail: $("#g_detail", back).value.trim(),
+        deliveryNotes: $("#g_delivery", back).value.trim(),
         price: num("#g_price") ?? 0,
         teacherName: teacher || undefined,
         teacherInitials: teacher ? teacher.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() : undefined,
-        enrolled: num("#g_enrolled"),
         capacity: num("#g_capacity"),
-        placesLeft: num("#g_places"),
         kind: $("#g_kind", back).value,
         startDate: $("#g_start", back).value || undefined,
         endDate: $("#g_end", back).value || undefined,
       };
       if (!body.tag || !body.title || !body.detail) { toast("Étiquette, titre et détail sont requis", true); return; }
       try {
+        const plan = $("#g_plan", back);
+        if (plan && plan.value && body.price > 0) { toast("Un groupe inclus dans une formule doit être sans frais supplémentaires.", true); return; }
+        if (plan) body.subscriptionPlanId = plan.value ? Number(plan.value) : null;
         if (isEdit) await api("/api/admin/groups/" + g.id, { method: "PUT", body });
         else await api("/api/admin/groups", { method: "POST", body });
         close(); toast(isEdit ? "Cours modifié" : "Cours ajouté"); navigate("groups");

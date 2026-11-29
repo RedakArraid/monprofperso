@@ -254,6 +254,39 @@ test('auth réelle : inscription différée et aucun écrasement de compte avant
   assert.equal(stored.role, 'admin');
 });
 
+test('auth internationale : pays, OTP et compte identiques entre les formats nationaux et internationaux', async () => {
+  const channels = await call('/auth/otp-channels', undefined, undefined, 'GET');
+  assert.equal(channels.body.phoneCountries[0].code, 'CI');
+  assert.equal(channels.body.phoneCountries[0].callingCode, '+225');
+  assert.ok(channels.body.phoneCountries.some(country => country.code === 'FR' && country.callingCode === '+33'));
+
+  const digits = '63' + nonce;
+  const phone = '+33' + digits;
+  phones.push(phone);
+  const registration = await call('/auth/signup', {
+    fullName: 'Recette internationale', phone: '0' + digits, phoneCountry: 'FR', role: 'parent', consent: true,
+  });
+  assert.equal(registration.status, 202);
+  const signupOtp = codes.get(phone);
+  assert.match(signupOtp, /^\d{6}$/);
+  const created = await call('/auth/verify-otp', { challengeId: registration.body.challengeId, code: signupOtp });
+  assert.equal(created.status, 200);
+  assert.equal(created.body.user.phone, phone);
+
+  const loginPayload = { phone: '00 33 ' + digits, phoneCountry: 'CI' };
+  assert.equal((await call('/auth/login', loginPayload)).status, 429);
+  await pool.query("UPDATE auth_challenges SET created_at=now()-interval '61 seconds' WHERE phone=$1", [phone]);
+  const login = await call('/auth/login', loginPayload);
+  assert.equal(login.status, 202);
+  const verified = await call('/auth/verify-otp', { challengeId: login.body.challengeId, code: codes.get(phone) });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.body.user.id, created.body.user.id);
+  assert.equal((await pool.query('SELECT count(*)::int AS total FROM auth_challenges WHERE phone=$1', [phone])).rows[0].total, 2);
+
+  assert.equal((await call('/auth/login', { phone: '063', phoneCountry: 'FR' })).status, 400);
+  assert.equal((await call('/auth/login', { phone, phoneCountry: 'XX' })).status, 400);
+});
+
 test('auth réelle : absence de configuration et échec fournisseur ne deviennent jamais une démo', async () => {
   const user = await fixture();
   process.env.OTP_ENABLED = 'false';
