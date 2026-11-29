@@ -124,42 +124,54 @@ struct SettingsScreen: View {
 // MARK: - Écran 36, Parrainage
 struct ReferralScreen: View {
     @EnvironmentObject var router: Router
-    @State private var copied = false
-    private let code = "AYA2026"
-    private var shareText: String { "Rejoins-moi sur Mon Prof Perso ! Utilise mon code \(code) et reçois 2 000 F sur ton 1ᵉʳ cours." }
+    @State private var data: ReferralDTO?
+    @State private var code = ""
+    @State private var error: String?
+    @State private var busy = false
+
     var body: some View {
-        AkScreen(background: Ak.green) {
-            HStack { IconSquare(system: "arrow.left", bg: .white.opacity(0.14), tint: .white) { router.back() }; Spacer() }.padding(.horizontal, 22).padding(.vertical, 6)
+        AkScreen {
+            TopBar(title: "Parrainage", onBack: { router.back() })
             ScrollView {
-                VStack(spacing: 0) {
-                    Image(systemName: "gift.fill").font(.system(size: 42)).foregroundColor(Ak.green).frame(width: 84, height: 84).background(Ak.orangeLight).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    Text("Parrainez, gagnez\n2 000 F chacun").font(AkFont.schibstedExtra(25)).foregroundColor(.white).multilineTextAlignment(.center).padding(.top, 18)
-                    Text("Votre filleul reçoit 2 000 F sur son 1ᵉʳ cours. Vous gagnez 2 000 F dès qu'il le réserve.")
-                        .font(AkFont.regular(13.5)).foregroundColor(Ak.onGreenSoft).multilineTextAlignment(.center).lineSpacing(4).padding(.top, 10)
-                    HStack {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(copied ? "CODE COPIÉ ✓" : "VOTRE CODE").font(AkFont.semibold(11)).foregroundColor(Ak.onGreenFaint)
-                            Text(code).font(AkFont.schibstedExtra(24)).foregroundColor(.white).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 16) {
+                    if let error { Text(error).foregroundStyle(Ak.orange) }
+                    if busy { ProgressView() }
+                    if let data {
+                        if data.code.isEmpty {
+                            Button("Créer mon code") { Task { await load(write: true) } }
+                                .disabled(busy || !router.featureEnabled("serviceOpen"))
+                        } else {
+                            Text(data.code).font(.system(.headline, design: .monospaced)).textSelection(.enabled)
+                            ShareLink(item: "Mon Prof Perso • Code de parrainage : \(data.code)")
                         }
-                        Spacer()
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc.fill").font(.system(size: 21)).foregroundColor(Ak.green).frame(width: 44, height: 44).background(.white).clipShape(RoundedRectangle(cornerRadius: 12))
-                            .onTapGesture { UIPasteboard.general.string = code; copied = true }
-                    }.padding(16).background(.white.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5]))).padding(.top, 22)
-                    VStack(spacing: 0) {
-                        HStack { Text("Amis parrainés").font(AkFont.regular(13)).foregroundColor(Ak.onGreenSoft); Spacer(); Text("3").font(AkFont.schibstedExtra(15)).foregroundColor(.white) }
-                        Rectangle().fill(.white.opacity(0.12)).frame(height: 1).padding(.vertical, 11)
-                        HStack { Text("Total gagné").font(AkFont.regular(13)).foregroundColor(Ak.onGreenSoft); Spacer(); Text("6 000 F").font(AkFont.schibstedExtra(15)).foregroundColor(Ak.orangeLight) }
-                    }.padding(16).background(.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).padding(.top, 13)
-                }.padding(.horizontal, 26)
+                        Text("Comptes parrainés : \(data.referred)")
+                        if data.redeemed {
+                            Text("Un code est associé à votre compte.")
+                        } else {
+                            TextField("Code de parrainage", text: $code)
+                                .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                                .textFieldStyle(.roundedBorder)
+                            Button("Utiliser ce code") { Task { await load(write: true, redeem: code) } }
+                                .disabled(busy || code.count != 16 || !router.featureEnabled("serviceOpen"))
+                        }
+                    }
+                    Button("Actualiser") { Task { await load() } }.disabled(busy)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
             }
-            ShareLink(item: shareText) {
-                HStack(spacing: 8) {
-                    Text("Partager mon code").font(AkFont.bold(15.5))
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .bold))
-                }.foregroundColor(.white).frame(maxWidth: .infinity).padding(.vertical, 16)
-                .background(Ak.orange).clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-            }.padding(.horizontal, 26).padding(.bottom, 12)
+        }.task { await load() }
+    }
+
+    private func load(write: Bool = false, redeem: String? = nil) async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            if write { data = try await ApiClient.shared.updateReferral(code: redeem) }
+            else { data = try await ApiClient.shared.referral() }
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

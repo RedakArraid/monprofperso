@@ -87,11 +87,12 @@ struct RootView: View {
         case .teacherDashboard:       ProductionTeacherDashboardScreen()
         case .courseRequests:         ProductionRequestsScreen()
         case .earnings:               ProductionEarningsScreen()
-        case .subscriptionPlans:      UnavailableFeatureScreen(title: "Abonnements")
-        case .subscriptionActivation: UnavailableFeatureScreen(title: "Abonnements")
-        case .mySubscription:         UnavailableFeatureScreen(title: "Abonnements")
-        case .groupCourses:           UnavailableFeatureScreen(title: "Cours en groupe")
-        case .groupDetail:            UnavailableFeatureScreen(title: "Cours en groupe")
+        case .subscriptionPlans, .subscriptionActivation, .mySubscription:
+            if router.featureEnabled("subscriptions") { CommerceScreen(groups: false) }
+            else { UnavailableFeatureScreen(title: "Abonnements") }
+        case .groupCourses, .groupDetail:
+            if router.featureEnabled("groups") { CommerceScreen(groups: true) }
+            else { UnavailableFeatureScreen(title: "Cours en groupe") }
         case .agenda:                 MyCoursesScreen()
         case .becomeTeacher:          BecomeTeacherScreen()
         case .completeTeacherProfile: CompleteTeacherProfileScreen()
@@ -104,7 +105,9 @@ struct RootView: View {
         case .receipt:                CourseOperationsScreen()
         case .helpFaq:                ProductionSupportScreen()
         case .settings:               PrivacySettingsScreen()
-        case .referral:               UnavailableFeatureScreen(title: "Parrainage")
+        case .referral:
+            if router.featureEnabled("referrals") { ReferralScreen() }
+            else { UnavailableFeatureScreen(title: "Parrainage") }
         case .emptyState:             EmptyStateScreen()
         case .resources:              ResourcesScreen()
         case .legal:                  LegalScreen()

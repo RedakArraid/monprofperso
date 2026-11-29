@@ -12,8 +12,13 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,11 +33,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.monprofperso.app.nav.NavActions
+import com.monprofperso.app.data.Api
+import com.monprofperso.app.data.AppState
+import com.monprofperso.app.data.Auth
+import com.monprofperso.app.data.ReferralDto
 import com.monprofperso.app.nav.Routes
 import com.monprofperso.app.ui.components.*
 import com.monprofperso.app.ui.theme.AkColors
 import com.monprofperso.app.ui.theme.Hanken
 import com.monprofperso.app.ui.theme.Schibsted
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /* ====================================================================== *
  * ÉCRAN 34, CENTRE D'AIDE & FAQ
@@ -199,48 +210,55 @@ private fun NavRow(icon: ImageVector, label: String) {
 @Composable
 fun ReferralScreen(nav: NavActions) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val code = "AYA2026"
-    val shareMsg = "Rejoins-moi sur Mon Prof Perso ! Utilise mon code $code et reçois 2 000 F sur ton 1ᵉʳ cours."
-    var copied by remember { mutableStateOf(false) }
-    AkScreen(background = AkColors.Green) {
-        Box(Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) {
-            IconSquare(Icons.AutoMirrored.Filled.ArrowBack, bg = AkColors.White.copy(alpha = 0.14f), tint = AkColors.White, onClick = { nav.back() })
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<ReferralDto?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    val canWrite = AppState.featureEnabled("serviceOpen") && !busy
+
+    suspend fun load(write: Boolean = false, redeem: String? = null) {
+        busy = true
+        error = null
+        try {
+            data = when {
+                redeem != null -> Api.service.redeemReferral(mapOf("code" to redeem))
+                write -> Api.service.createReferral()
+                else -> Api.service.referral()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = Auth.errorMessage(e)
+        } finally {
+            busy = false
         }
-        Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)).background(AkColors.OrangeLight), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.CardGiftcard, null, tint = AkColors.Green, modifier = Modifier.size(42.dp))
-            }
-            Spacer(Modifier.height(18.dp))
-            Text("Parrainez, gagnez\n2 000 F chacun", fontFamily = Schibsted, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, lineHeight = 28.sp, color = AkColors.White, textAlign = TextAlign.Center)
-            Text("Votre filleul reçoit 2 000 F sur son 1ᵉʳ cours. Vous gagnez 2 000 F dès qu'il le réserve.",
-                fontFamily = Hanken, fontSize = 13.5.sp, lineHeight = 20.sp, color = AkColors.OnGreenSoft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
-            Spacer(Modifier.height(22.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AkColors.White.copy(alpha = 0.1f)).border(1.5.dp, AkColors.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (copied) "CODE COPIÉ ✓" else "VOTRE CODE", fontFamily = Hanken, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = AkColors.OnGreenFaint)
-                    Text(code, fontFamily = Schibsted, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = AkColors.White, modifier = Modifier.padding(top = 2.dp))
+    }
+
+    LaunchedEffect(Unit) { load() }
+    AkScreen {
+        TopBar("Parrainage", onBack = { nav.back() })
+        Column(Modifier.weight(1f).verticalScrollSafe().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let { Text(it, color = AkColors.Orange) }
+            data?.let { state ->
+                if (state.code.isEmpty()) {
+                    Button(enabled = canWrite, onClick = { scope.launch { load(write = true) } }) { Text("Créer mon code") }
+                } else {
+                    Text(state.code)
+                    Button(onClick = { shareText(context, "Mon Prof Perso • Code de parrainage : ${state.code}") }) { Text("Partager le code") }
                 }
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(AkColors.White).clickable { copyToClipboard(context, "Code parrainage", code); copied = true }, contentAlignment = Alignment.Center) {
-                    Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, null, tint = AkColors.Green, modifier = Modifier.size(21.dp))
-                }
-            }
-            Spacer(Modifier.height(13.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AkColors.White.copy(alpha = 0.07f)).padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Amis parrainés", fontFamily = Hanken, fontSize = 13.sp, color = AkColors.OnGreenSoft)
-                    Text("3", fontFamily = Schibsted, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AkColors.White)
-                }
-                Box(Modifier.fillMaxWidth().padding(vertical = 11.dp).height(1.dp).background(AkColors.White.copy(alpha = 0.12f)))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Total gagné", fontFamily = Hanken, fontSize = 13.sp, color = AkColors.OnGreenSoft)
-                    Text("6 000 F", fontFamily = Schibsted, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AkColors.OrangeLight)
+                Text("Comptes parrainés : ${state.referred}")
+                if (state.redeemed) {
+                    Text("Un code est associé à votre compte.")
+                } else {
+                    OutlinedTextField(value = code, enabled = canWrite, singleLine = true,
+                        onValueChange = { code = it.uppercase().take(16) }, label = { Text("Code de parrainage") })
+                    Button(enabled = canWrite && code.matches(Regex("[0-9A-F]{16}")),
+                        onClick = { scope.launch { load(redeem = code) } }) { Text("Utiliser ce code") }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-        }
-        Box(Modifier.padding(horizontal = 26.dp).padding(bottom = 26.dp)) {
-            PrimaryButton("Partager mon code", Modifier.fillMaxWidth(), trailingIcon = Icons.Filled.Share, onClick = { shareText(context, shareMsg) })
+            Button(enabled = !busy, onClick = { scope.launch { load() } }) { Text("Actualiser") }
         }
     }
 }

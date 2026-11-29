@@ -96,6 +96,26 @@ async function paystackFetch(path: string, init: RequestInit = {}): Promise<any>
   return result.data ?? {};
 }
 
+export async function startPaystackCheckout(reference: string, amount: number, email: string, callbackUrl: string): Promise<string> {
+  validatePaymentConfiguration();
+  if (isMockMode()) throw new PaymentUnavailableError();
+  try {
+    const data = await paystackFetch("/transaction/initialize", {
+      method: "POST",
+      body: JSON.stringify({ reference, amount: toPaystackAmount(amount), currency: "XOF", email, callback_url: callbackUrl }),
+    });
+    const url = new URL(data.authorization_url);
+    if (data.reference !== reference || url.origin !== "https://checkout.paystack.com" || url.username || url.password) {
+      throw new Error("Réponse Paystack incohérente");
+    }
+    return url.href;
+  } catch (error) {
+    if (error instanceof PaymentUnavailableError) throw error;
+    throw Object.assign(new Error("Le prestataire n’a pas confirmé l’ouverture du paiement. Réessayez dans un instant."),
+      { statusCode: 502, code: "provider_unavailable" });
+  }
+}
+
 /** Seules les lectures prestataire sont exposées aux workflows de règlement. */
 export async function paystackRead(path: string): Promise<any> {
   validatePaymentConfiguration();
@@ -393,7 +413,8 @@ export function verifyPaystackSignature(rawBody: Buffer, signature: string | und
   return crypto.timingSafeEqual(hash, Buffer.from(signature, "hex"));
 }
 
-export async function handlePaystackWebhook(rawBody: Buffer, signature: string | undefined): Promise<void> {
+export async function handlePaystackWebhook(rawBody: Buffer, signature: string | undefined,
+  settleOtherOrder?: (reference: string, proof: unknown) => Promise<void>): Promise<void> {
   if (!verifyPaystackSignature(rawBody, signature)) {
     throw Object.assign(new Error("signature invalide"), { statusCode: 401 });
   }
@@ -405,7 +426,7 @@ export async function handlePaystackWebhook(rawBody: Buffer, signature: string |
   const data = payload.data ?? {};
   if (typeof data.reference !== "string") throw Object.assign(new Error("référence manquante"), { statusCode: 400 });
   const payment = (await pool.query("SELECT * FROM payments WHERE paystack_reference=$1", [data.reference])).rows[0];
-  if (!payment) return;
+  if (!payment) { await settleOtherOrder?.(data.reference, data); return; }
   if (!matchesPayment(data, payment)) throw Object.assign(new Error("preuve de paiement incohérente"), { statusCode: 400 });
   await finalizeSuccessfulPayment(payment.id, data);
 }

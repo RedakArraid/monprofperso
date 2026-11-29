@@ -45,6 +45,9 @@ concerné ; elle peut être refusée. L'Utilisateur est notifié de la décision
 6.1. Les paiements s'effectuent via les moyens proposés (Mobile Money : Orange
 Money, MTN MoMo, Wave, etc.). Les prix sont indiqués en francs CFA (FCFA).
 6.2. Le prix de la réservation est affiché avant le règlement. La réservation passe à l’état payé après confirmation du prestataire de paiement. ⟨Compléter le taux ou le mode de calcul de la commission, les délais de reversement et les règles de remboursement.⟩
+6.3. Le service indique les places disponibles, les conditions d’inscription au groupe et, le cas échéant, la formule requise. Les informations pratiques du groupe sont mises à disposition après confirmation de l’inscription.
+6.4. Une formule à durée définie s’achète pour la période affichée et se renouvelle à l’initiative de l’utilisateur. Les groupes inclus sont indiqués dans l’offre.
+6.5. Le code de parrainage est lié à un compte vérifié. Un compte peut utiliser un seul code. Les éventuels avantages sont soumis aux conditions affichées avant leur attribution.
 
 ## 7. Obligations des Utilisateurs
 L'Utilisateur s'engage à un usage licite et de bonne foi, à ne pas usurper

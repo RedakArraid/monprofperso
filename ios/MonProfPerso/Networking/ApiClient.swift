@@ -180,6 +180,8 @@ struct GroupDTO: Codable, Identifiable {
     let kind: String
     let start_date: String?
     let end_date: String?
+    let subscription_plan_id: Int?
+    let program: [String]?
 
     var isTagGreen: Bool { tag_accent != "orange" }
     var isTeacherGreen: Bool { teacher_accent != "orange" }
@@ -189,6 +191,30 @@ struct GroupDTO: Codable, Identifiable {
         guard isStage, let s = start_date, let e = end_date else { return nil }
         return "\(s) → \(e)"
     }
+}
+
+struct CommerceOrderDTO: Codable, Identifiable {
+    let id: String
+    let groupId: Int?
+    let planId: Int?
+    let title: String
+    let status: String
+    let deliveryNotes: String?
+    let validUntil: String?
+
+    var label: String {
+        switch status {
+        case "confirmed": return "Confirmée"
+        case "review": return "Paiement reçu, vérification en cours"
+        case "expired": return "Réservation expirée"
+        default: return "En attente"
+        }
+    }
+}
+
+struct SubscriptionStatusDTO: Codable {
+    let plan: String?
+    let validUntil: String?
 }
 
 struct BookingResult: Codable {
@@ -326,6 +352,25 @@ struct CourseFinanceDTO: Codable {
     let teacherReleasable, teacherReserved, teacherPaid: Int
     let reviewRequired: Bool
 }
+struct ReferralDTO: Codable {
+    let code: String
+    let referred: Int
+    let redeemed: Bool
+}
+
+struct CourseMessageDTO: Codable, Identifiable {
+    let id: Int
+    let body: String
+    let mine: Bool
+    let sentAt: String
+}
+
+struct CourseMessagePageDTO: Codable {
+    let messages: [CourseMessageDTO]
+    let nextBefore: Int?
+    let canSend: Bool
+}
+
 struct CourseDetailsDTO: Codable {
     let course: CourseDTO
     let contacts: CourseContactsDTO
@@ -649,7 +694,19 @@ struct ApiClient {
     func updateAccountPreferences(whatsapp: Bool, email: Bool) async throws -> NotificationPreferencesDTO {
         try JSONDecoder().decode(NotificationPreferencesDTO.self, from: try await request("api/account/preferences", method: "PUT", json: ["notificationsWhatsapp": whatsapp, "notificationsEmail": email]))
     }
+    func referral() async throws -> ReferralDTO { try await get("api/referral") }
+    func updateReferral(code: String? = nil) async throws -> ReferralDTO {
+        let path = code == nil ? "api/referral/code" : "api/referral/redeem"
+        return try JSONDecoder().decode(ReferralDTO.self, from: try await request(path, method: "POST", json: code.map { ["code": $0] }))
+    }
     func courseDetails(_ id: Int) async throws -> CourseDetailsDTO { try await get("api/courses/\(id)") }
+    func courseMessages(_ id: Int, before: Int? = nil) async throws -> CourseMessagePageDTO {
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await get("api/courses/\(id)/messages", query: query)
+    }
+    func sendCourseMessage(_ id: Int, body: String, key: String) async throws {
+        _ = try await request("api/courses/\(id)/messages", method: "POST", json: ["body": body, "idempotencyKey": key])
+    }
     func updateCourseDetails(_ id: Int, body: [String: Any]) async throws {
         _ = try await request("api/courses/\(id)/details", method: "PUT", json: body)
     }
@@ -696,6 +753,13 @@ struct ApiClient {
     }
     func progress() async throws -> ProgressDTO { try await get("api/progress") }
     func groups() async throws -> [GroupDTO] { try await get("api/groups") }
+    func group(_ id: Int) async throws -> GroupDTO { try await get("api/groups/\(id)") }
+    func commerceOrders() async throws -> [CommerceOrderDTO] { try await get("api/commerce/orders") }
+    func joinGroup(_ id: Int) async throws -> CommerceOrderDTO {
+        let body: [String: Any] = ["type": "group", "productId": id]
+        return try JSONDecoder().decode(CommerceOrderDTO.self, from: try await request("api/commerce/orders", method: "POST", json: body))
+    }
+    func subscriptionStatus() async throws -> SubscriptionStatusDTO { try await get("api/subscription/mine") }
     func notifications() async throws -> [NotificationDTO] { try await get("api/notifications") }
     func markNotificationsRead() async throws { _ = try await request("api/notifications/read", method: "POST") }
     func unreadCount() async throws -> Int { (try await get("api/notifications/unread") as UnreadDTO).count }

@@ -10,8 +10,11 @@ import { registerTeacherApplicationRoutes } from "./teacherApplications";
 import { registerTeacherProfileRoutes, computeProfileCompletion } from "./teacherProfile";
 import { registerNeedsRoutes, registerAdminNeedsRoutes, parseDurationHours } from "./needs";
 import { registerCourseLifecycleRoutes, progressForUser } from "./courseLifecycle";
+import { activeSubscription, publicGroups, registerCommerceAdminRoutes, registerCommerceRoutes, subscriptionPlans } from "./commerce";
+import { registerCourseMessageRoutes } from "./courseMessages";
+import { registerReferralRoutes, referralsEnabled, referralSummary } from "./referrals";
 import { registerFinanceRoutes, teacherEarnings } from "./finance";
-import { actorFromResponse, assertSlotFree, courseEvent, dateLabels, futureDate, requireOnlineEnabled, snapshotCommission, inTransaction, lockCourse } from "./courseOperations";
+import { actorFromResponse, assertSlotFree, courseEvent, dateLabels, futureDate, integer, requireOnlineEnabled, snapshotCommission, inTransaction, lockCourse } from "./courseOperations";
 import { registerOtpAdminRoutes } from "./otpAdminRoutes";
 import { androidDownloads } from "./androidDownloads";
 import {
@@ -387,36 +390,31 @@ api.get("/payments/:id/status", wrap(async (req, res) => {
 
 // ----------------------------------------------------------------- Cours groupe
 api.get("/groups", wrap(async (req, res) => {
-  const kind = typeof req.query.kind === "string" ? req.query.kind : undefined;
-  const r = kind
-    ? await pool.query("SELECT * FROM group_courses WHERE kind = $1 ORDER BY id", [kind])
-    : await pool.query("SELECT * FROM group_courses ORDER BY id");
-  res.json(r.rows);
+  res.json(await publicGroups(typeof req.query.kind === "string" ? req.query.kind : undefined));
 }));
 
 api.get("/groups/:id", wrap(async (req, res) => {
-  const r = await pool.query("SELECT * FROM group_courses WHERE id=$1", [req.params.id]);
-  if (!r.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
-  const prog = await pool.query(
-    "SELECT line FROM group_programs WHERE group_id=$1 ORDER BY ord, id",
-    [req.params.id]
-  );
-  res.json({ ...r.rows[0], program: prog.rows.map((p) => p.line) });
+  const rawId = String(req.params.id);
+  const id = Number(rawId);
+  if (!/^\d+$/.test(rawId) || !Number.isInteger(id) || id < 1 || id > 2147483647) throw new ValidationError("id", "identifiant invalide");
+  const [group] = await publicGroups(undefined, id);
+  if (!group) { res.status(404).json({ error: "not_found" }); return; }
+  const prog = await pool.query("SELECT line FROM group_programs WHERE group_id=$1 ORDER BY ord,id", [id]);
+  res.json({ ...group, program: prog.rows.map((p) => p.line) });
 }));
 
-// ------------------------------------------------------------------ Abonnement
-api.get("/subscription/plans", wrap(async (_req, res) => {
-  const r = await pool.query("SELECT name, detail, price, popular, suffix FROM subscription_plans ORDER BY price");
-  res.json(r.rows);
-}));
+api.get("/subscription/plans", wrap(async (_req, res) => { res.json(await subscriptionPlans()); }));
 
 api.get("/subscription/mine", wrap(async (_req, res) => {
+  const userId = currentUserId(res);
+  if (!isDemoMode()) {
+    const active = await activeSubscription(userId);
+    res.json(active ? { plan: active.title, status: "active", validUntil: active.validUntil } : { status: "inactive" });
+    return;
+  }
   const r = await pool.query(
-    `SELECT plan, status, detail,
-            next_charge AS "nextCharge", next_amount AS "nextAmount", used, total
-     FROM user_subscriptions WHERE user_id=$1 ORDER BY id DESC LIMIT 1`,
-    [currentUserId(res)]
-  );
+    `SELECT plan,status,detail,next_charge AS "nextCharge", next_amount AS "nextAmount",used,total
+     FROM user_subscriptions WHERE user_id=$1 ORDER BY id DESC LIMIT 1`, [userId]);
   res.json(r.rows[0] ?? {
     plan: "Aucun abonnement", status: "inactive", detail: "Aucun abonnement actif",
     nextCharge: "—", nextAmount: 0, used: 0, total: 0,
@@ -611,7 +609,10 @@ admin.use((req, res, next) => {
   requireRecentAuth(req, res, next);
 });
 registerCourseLifecycleRoutes(api, admin);
+registerCourseMessageRoutes(api);
 registerFinanceRoutes(api, admin);
+registerCommerceRoutes(api);
+registerCommerceAdminRoutes(admin);
 
 // --- Matières (permet d'ajouter musique, langues autres que FR/EN, etc.) ---
 admin.post("/subjects", wrap(async (req, res) => {
@@ -977,6 +978,10 @@ admin.post("/teachers/:id/confirm-needs", wrap(async (req, res) => {
 }));
 
 // --- Cours de groupe (ateliers, prépa BEPC/BAC collectifs) ---
+admin.get("/groups", wrap(async (_req, res) => {
+  res.json((await pool.query("SELECT * FROM group_courses ORDER BY id")).rows);
+}));
+
 admin.post("/groups", wrap(async (req, res) => {
   const b = req.body ?? {};
   const tag = requiredString(b, "tag", { max: 40 });
@@ -991,14 +996,15 @@ admin.post("/groups", wrap(async (req, res) => {
   const capacity = optionalNumber(b, "capacity", { min: 0 });
   const placesLeft = optionalNumber(b, "placesLeft", { min: 0 });
   const kind = optionalEnum(b, "kind", ["regular", "stage"]) ?? "regular";
+  const notes = optionalString(b, "deliveryNotes", { max: 2000 });
   const startDate = optionalString(b, "startDate", { max: 20 });
   const endDate = optionalString(b, "endDate", { max: 20 });
   const r = await pool.query(
-    `INSERT INTO group_courses (tag,tag_accent,price,title,detail,teacher_initials,teacher_name,teacher_accent,enrolled,capacity,places_left,kind,start_date,end_date)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14::date) RETURNING *`,
+    `INSERT INTO group_courses (tag,tag_accent,price,title,detail,teacher_initials,teacher_name,teacher_accent,enrolled,capacity,places_left,kind,start_date,end_date,delivery_notes)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14::date,$15) RETURNING *`,
     [tag, tagAccent, price, title, detail, teacherInitials ?? null, teacherName ?? null,
      teacherAccent, enrolled ?? null, capacity ?? null, placesLeft ?? null,
-     kind, startDate ?? null, endDate ?? null]
+     kind, startDate ?? null, endDate ?? null, notes ?? null]
   );
   res.status(201).json(r.rows[0]);
 }));
@@ -1017,28 +1023,55 @@ admin.put("/groups/:id", wrap(async (req, res) => {
   const capacity = optionalNumber(b, "capacity", { min: 0 });
   const placesLeft = optionalNumber(b, "placesLeft", { min: 0 });
   const kind = optionalEnum(b, "kind", ["regular", "stage"]);
+  const notes = optionalString(b, "deliveryNotes", { max: 2000 });
   const startDate = optionalString(b, "startDate", { max: 20 });
   const endDate = optionalString(b, "endDate", { max: 20 });
-  const r = await pool.query(
+  const selectPlan = b.subscriptionPlanId !== undefined;
+  const planId = selectPlan && b.subscriptionPlanId !== null ? integer(b.subscriptionPlanId, "subscriptionPlanId", 1, 2147483647) : null;
+  const r = await inTransaction(async db => {
+    const locked = (await db.query("SELECT published,price,subscription_plan_id FROM group_courses WHERE id=$1 FOR UPDATE", [req.params.id])).rows[0];
+    if (capacity !== undefined && locked) {
+      const { total } = (await db.query(`SELECT count(*)::int AS total FROM commerce_orders WHERE group_id=$1 AND
+        (status='confirmed' OR (status='pending' AND expires_at>now()))`, [req.params.id])).rows[0];
+      if (capacity < total || (locked.published && capacity < 1)) {
+        throw new AuthError(409, "capacity_unavailable", "La capacité doit couvrir les places déjà réservées");
+      }
+    }
+    const effectivePlan = selectPlan ? planId : locked?.subscription_plan_id;
+    if (effectivePlan && (price ?? locked?.price) !== 0) {
+      throw new ValidationError("price", "un groupe inclus dans une formule ne peut pas avoir de frais supplémentaires");
+    }
+    if (planId && !(await db.query("SELECT 1 FROM subscription_plans WHERE id=$1 AND duration_days IS NOT NULL", [planId])).rowCount) {
+      throw new ValidationError("subscriptionPlanId", "formule d’abonnement inconnue");
+    }
+    return db.query(
     `UPDATE group_courses SET
         tag = COALESCE($2,tag), tag_accent = COALESCE($3,tag_accent), price = COALESCE($4,price),
         title = COALESCE($5,title), detail = COALESCE($6,detail),
         teacher_initials = COALESCE($7,teacher_initials), teacher_name = COALESCE($8,teacher_name),
         teacher_accent = COALESCE($9,teacher_accent), enrolled = COALESCE($10,enrolled),
         capacity = COALESCE($11,capacity), places_left = COALESCE($12,places_left),
-        kind = COALESCE($13,kind), start_date = COALESCE($14::date,start_date), end_date = COALESCE($15::date,end_date)
+        kind = COALESCE($13,kind), start_date = COALESCE($14::date,start_date), end_date = COALESCE($15::date,end_date),
+        subscription_plan_id=CASE WHEN $16 THEN $17 ELSE subscription_plan_id END,
+        delivery_notes=CASE WHEN $18 THEN $19 ELSE delivery_notes END
      WHERE id = $1 RETURNING *`,
     [req.params.id, tag ?? null, tagAccent ?? null, price ?? null, title ?? null, detail ?? null,
      teacherInitials ?? null, teacherName ?? null, teacherAccent ?? null,
      enrolled ?? null, capacity ?? null, placesLeft ?? null,
-     kind ?? null, startDate ?? null, endDate ?? null]
-  );
+     kind ?? null, startDate ?? null, endDate ?? null, selectPlan, planId, b.deliveryNotes !== undefined, notes ?? null]);
+  });
   if (!r.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
   res.json(r.rows[0]);
 }));
 
 admin.delete("/groups/:id", wrap(async (req, res) => {
-  const r = await pool.query("DELETE FROM group_courses WHERE id=$1 RETURNING id", [req.params.id]);
+  const r = await inTransaction(async db => {
+    await db.query("SELECT id FROM group_courses WHERE id=$1 FOR UPDATE", [req.params.id]);
+    if ((await db.query("SELECT 1 FROM commerce_orders WHERE group_id=$1 LIMIT 1", [req.params.id])).rowCount) {
+      throw new AuthError(409, "group_has_orders", "Retirez le groupe du catalogue pour conserver les inscriptions");
+    }
+    return db.query("DELETE FROM group_courses WHERE id=$1 RETURNING id", [req.params.id]);
+  });
   if (!r.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
   res.status(204).end();
 }));
@@ -1050,9 +1083,13 @@ api.use("/admin", admin);
 
 // -------------------------------------------------------------------- Parrainage
 api.get("/referral", wrap(async (_req, res) => {
+  if (referralsEnabled()) { res.json(await referralSummary(currentUserId(res))); return; }
+  if (!isDemoMode()) { res.json({ code: "", referred: 0, earned: 0, available: false }); return; }
   const r = await pool.query(
     "SELECT code, referred, earned FROM referrals WHERE user_id=$1 ORDER BY id DESC LIMIT 1",
     [currentUserId(res)]
   );
   res.json({ ...(r.rows[0] ?? { code: "", referred: 0, earned: 0 }), available: false });
 }));
+
+registerReferralRoutes(api);

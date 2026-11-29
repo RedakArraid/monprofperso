@@ -139,6 +139,34 @@ pas** validation d’une copie externe de production. La réception des messages
 les opérations des prestataires et la restauration R2 restent à prouver dans
 les environnements concernés.
 
+### Groupes, abonnements, messagerie et parrainage
+
+Les variables `GROUPS_ENABLED`, `SUBSCRIPTIONS_ENABLED`, `MESSAGING_ENABLED`
+et `REFERRALS_ENABLED` sont désactivées dans les exemples. Tester les parcours
+avec des comptes de recette autorisés avant de les ouvrir au public.
+
+Dans l’administration, publier les groupes et formules approuvés. Pour chaque
+groupe, renseigner la capacité et les informations réservées aux inscrits.
+Une formule donne accès aux groupes qui lui sont associés pendant sa période
+de validité. Elle est achetée pour une durée définie, avec renouvellement manuel.
+Le parrainage compte les comptes vérifiés qui ont utilisé le code.
+
+Le paiement des groupes et des formules se fait sur le web. Pour Paystack,
+renseigner la clé du bon environnement et `PUBLIC_WEB_URL`, puis tester la
+redirection, le webhook signé et le rapprochement prestataire. Dans la vue
+« Formules et commandes », un paiement reçu après expiration apparaît à traiter
+avec sa référence. Consulter le prestataire avant de décider du règlement.
+
+Pour PI-SPI, obtenir les accès Business API auprès d’un participant agréé et
+commencer avec le [bac à sable BCEAO](https://developer.pispi.bceao.int/).
+Renseigner l’URL de l’API, l’URL du jeton, la clé d’API, les identifiants OAuth,
+l’alias commerçant et le certificat et la clé mTLS en base64 dans le fichier
+d’environnement du serveur. Utiliser les portées du participant pour
+`demande_paiement.write`, `demande_paiement.read` et `paiement.read`.
+Activer `PISPI_ENABLED` après la recette sur une demande e-commerce et la
+confirmation concordante du paiement irrévocable. Les accès et certificats
+doivent être distincts entre préproduction et production.
+
 ## 4. Sauvegarde chiffrée et cohérente
 
 ## Passage à Cloudflare R2

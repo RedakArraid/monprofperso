@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   AppShell,
   OfflineBanner,
@@ -10,14 +10,14 @@ import {
   InfoRow,
   DocLink,
 } from "@/components/layout";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, apiBase } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { fallback } from "@/lib/fallback";
 import { fcfa } from "@/lib/utils";
 import { useLive } from "@/hooks/useLive";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useCapabilities } from "@/lib/capabilities";
 
 export function NotificationsPage() {
   const { data, offline, reload } = useLive<typeof fallback.notifications>(
@@ -105,7 +105,7 @@ export function GroupsPage() {
   const kind = sp.get("kind");
   const { data, offline, reload } = useLive<typeof fallback.groups>(
     `/api/groups${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`,
-    fallback.groups,
+    [],
   );
   return (
     <AppShell title="Cours en groupe" active="accueil">
@@ -145,7 +145,7 @@ export function GroupsPage() {
 
 export function GroupDetailPage() {
   const { id } = useParams();
-  const { data, offline, reload } = useLive<(typeof fallback.groups)[0] | null>(
+  const { data, offline, reload } = useLive<((typeof fallback.groups)[0] & { program?: string[]; places_left?: number; subscription_plan_id?: number }) | null>(
     id ? `/api/groups/${id}` : null,
     null,
   );
@@ -164,35 +164,158 @@ export function GroupDetailPage() {
           <SectionHeading>{data.title}</SectionHeading>
           <p className="text-[15px] text-[#555]">{data.detail}</p>
           <p className="mt-3 text-lg font-bold text-primary">{fcfa(data.price)} F</p>
-          <p className="mt-4 text-sm text-[#888]">Inscription bientôt disponible sur le web.</p>
+          {data.places_left !== undefined ? <p className="mt-2">{data.places_left} place(s) disponible(s)</p> : null}
+          {data.program?.length ? <ul className="mt-3 list-disc pl-5">{data.program.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+          {data.subscription_plan_id ? <p className="mt-3">Inclus dans une <Link className="link-green" to="/abonnement">formule d’abonnement</Link>.</p> : null}
+          <CommerceCheckout type="group" productId={data.id} amount={data.price} />
         </ContentCard>
       </PageStack>
     </AppShell>
   );
 }
 
+type Plan = { id: number; name: string; detail: string; price: number; duration_days: number };
+type Order = {
+  id: string; groupId: number | null; planId: number | null; title: string; amount: number;
+  status: "pending" | "confirmed" | "review" | "expired"; provider: "paystack" | "pispi" | null;
+  checkoutUrl: string | null; deliveryNotes: string | null; requestSent: boolean; validUntil: string | null;
+};
+const orderLabels = { pending: "Paiement en attente", confirmed: "Confirmée", review: "Paiement reçu, commande en cours de traitement", expired: "Réservation expirée" };
+
+function CommerceCheckout({ type, productId, amount }: { type: "group" | "subscription"; productId: number; amount: number }) {
+  const { capabilities } = useCapabilities();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const existing = useLive<Order[]>("/api/commerce/orders", []);
+  const order = existing.data.find((entry) =>
+    (type === "group" ? entry.groupId : entry.planId) === productId
+    && (entry.status === "pending" || entry.status === "review" || (entry.status === "confirmed"
+      && (type === "group" || Boolean(entry.validUntil && new Date(entry.validUntil) > new Date())))));
+  const [provider, setProvider] = useState<"paystack" | "pispi">(capabilities.paystackCheckout ? "paystack" : "pispi");
+  const [payer, setPayer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const canStart = capabilities.serviceOpen && (user?.role === "student" || user?.role === "parent");
+  const payments = capabilities.paystackCheckout || capabilities.piSpiCheckout;
+
+  async function start() {
+    if (!canStart || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const details = amount === 0 ? {} : provider === "pispi" ? { provider, payerAlias: payer } : { provider, email: payer };
+      const order = await api<Order>("/api/commerce/orders", { method: "POST", body: { type, productId, ...details } });
+      navigate("/commande/" + order.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Commande indisponible.");
+      await existing.reload();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (order && (order.status !== "pending" || order.requestSent)) return <Link className="link-green mt-3 block" to={"/commande/" + order.id}>Voir ma commande</Link>;
+  if (!canStart) return null;
+  if (amount > 0 && !payments) return <p className="mt-3">Paiement temporairement indisponible.</p>;
+  return (
+    <form className="mt-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); void start(); }}>
+      {error ? <p role="alert">{error}</p> : null}
+      {amount > 0 ? (
+        <>
+          <label className="grid gap-1">Moyen de paiement
+            <select className="rounded border p-2" value={provider} disabled={busy} onChange={(event) => {
+              setProvider(event.target.value === "pispi" ? "pispi" : "paystack"); setPayer("");
+            }}>
+              {capabilities.paystackCheckout ? <option value="paystack">Paystack</option> : null}
+              {capabilities.piSpiCheckout ? <option value="pispi">PI-SPI</option> : null}
+            </select>
+          </label>
+          <label className="grid gap-1">{provider === "pispi" ? "Alias PI-SPI dans votre application de paiement" : "Adresse e-mail de paiement"}
+            <input className="rounded border p-2" value={payer} disabled={busy} required maxLength={provider === "pispi" ? 36 : 254}
+              type={provider === "pispi" ? "text" : "email"} onChange={(event) => setPayer(event.target.value)} />
+          </label>
+        </>
+      ) : null}
+      <Button type="submit" disabled={busy}>{amount > 0 ? "Préparer le paiement" : "S’inscrire gratuitement"}</Button>
+      {order ? <Link className="link-green" to={"/commande/" + order.id}>Consulter la commande en cours</Link> : null}
+    </form>
+  );
+}
+
+export function CommerceOrderPage() {
+  const { id } = useParams();
+  const order = useLive<Order | null>(id ? "/api/commerce/orders/" + id : null, null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function verify() {
+    if (!id || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      order.setData(await api<Order>("/api/commerce/orders/" + id + "/refresh", { method: "POST" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Vérification indisponible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const current = order.data;
+  return <AppShell title="Commande" back={current?.groupId ? "/groupes/" + current.groupId : "/abonnement"} active="compte">
+    <PageStack narrow>
+      {order.loading && !current ? <p>Chargement…</p> : null}
+      {order.offline ? <OfflineBanner onRetry={() => void order.reload()} /> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {current ? <ContentCard>
+        <SectionHeading>{current.title}</SectionHeading>
+        <InfoRow label="État">{orderLabels[current.status]}</InfoRow>
+        <InfoRow label="Montant">{fcfa(current.amount)} F CFA</InfoRow>
+        {current.deliveryNotes ? <p className="my-3 whitespace-pre-wrap">{current.deliveryNotes}</p> : null}
+        {current.validUntil ? <InfoRow label="Fin de validité">{new Date(current.validUntil).toLocaleDateString("fr-CI")}</InfoRow> : null}
+        {current.status === "pending" && current.checkoutUrl ?
+          <a className="link-green mt-3 block" href={current.checkoutUrl}>Ouvrir le paiement Paystack</a> : null}
+        {current.status === "pending" && current.provider === "pispi" && current.requestSent ?
+          <p className="mt-3">Ouvrez l’application liée à votre alias PI-SPI et confirmez la demande de Mon Prof Perso.</p> : null}
+        {(current.status === "pending" || current.status === "expired") && current.amount > 0 ?
+          <Button className="mt-3" disabled={busy} onClick={() => void verify()}>Vérifier le paiement</Button> : null}
+      </ContentCard> : null}
+    </PageStack>
+  </AppShell>;
+}
+
+export function CommerceOrdersPage() {
+  const { data, offline, loading, reload } = useLive<Order[]>("/api/commerce/orders", []);
+  return <AppShell title="Mes commandes" back="/compte" active="compte">
+    {offline ? <OfflineBanner onRetry={() => void reload()} /> : null}
+    {!loading && !offline && !data.length ? <Empty>Aucune commande enregistrée.</Empty> : null}
+    <PageGrid>{data.map((order) => <Link key={order.id} to={"/commande/" + order.id}><ContentCard>
+      <SectionHeading>{order.title}</SectionHeading>
+      <InfoRow label="État">{orderLabels[order.status]}</InfoRow>
+    </ContentCard></Link>)}</PageGrid>
+  </AppShell>;
+}
+
 export function SubscriptionPage() {
-  const plans = useLive<typeof fallback.plans>("/api/subscription/plans", fallback.plans);
-  const mine = useLive<{ plan?: string } | null>("/api/subscription/mine", null);
+  const plans = useLive<Plan[]>("/api/subscription/plans", []);
+  const mine = useLive<{ plan?: string; validUntil?: string } | null>("/api/subscription/mine", null);
   return (
     <AppShell title="Abonnement" back="/compte" active="compte">
       {plans.offline ? <OfflineBanner onRetry={() => void plans.reload()} /> : null}
+      {!plans.loading && !plans.offline && !plans.data.length ? <Empty>Aucune formule proposée actuellement.</Empty> : null}
       <PageGrid>
         {mine.data?.plan ? (
           <ContentCard className="sm:col-span-2 xl:col-span-3">
             <SectionHeading>Votre formule</SectionHeading>
-            <p className="text-[15px] text-[#444]">{mine.data.plan}</p>
+            <p>{mine.data.plan}</p>
+            {mine.data.validUntil ? <p>Valable jusqu’au {new Date(mine.data.validUntil).toLocaleDateString("fr-CI")}</p> : null}
           </ContentCard>
         ) : null}
         {plans.data.map((p) => (
-          <ContentCard key={p.name}>
-            <SectionHeading>
-              {p.name} {p.popular ? <Badge variant="orange">Populaire</Badge> : null}
-            </SectionHeading>
-            <p className="text-[15px] text-[#555]">{p.detail}</p>
-            <strong className="mt-2 block text-primary">
-              {fcfa(p.price)} F{p.suffix || ""}
-            </strong>
+          <ContentCard key={p.id}>
+            <SectionHeading>{p.name}</SectionHeading>
+            <p>{p.detail}</p>
+            <p className="mt-2 font-semibold text-primary">{fcfa(p.price)} F CFA pour {p.duration_days} jours</p>
+            <p className="text-sm">Paiement unique pour cette période.</p>
+            <CommerceCheckout type="subscription" productId={p.id} amount={p.price} />
           </ContentCard>
         ))}
       </PageGrid>
@@ -200,19 +323,58 @@ export function SubscriptionPage() {
   );
 }
 
+type Referral = { code: string; referred: number; redeemed: boolean };
+
 export function ReferralPage() {
-  const { data, offline, reload } = useLive<typeof fallback.referral>("/api/referral", fallback.referral);
+  const { capabilities } = useCapabilities();
+  const { data, offline, reload } = useLive<Referral>("/api/referral", { code: "", referred: 0, redeemed: false });
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const canWrite = capabilities.serviceOpen && !offline && !busy;
+
+  async function update(action: "code" | "redeem") {
+    setBusy(true);
+    setNotice("");
+    try {
+      await api("/api/referral/" + action, { method: "POST", body: action === "redeem" ? { code } : undefined });
+      if (action === "redeem") setCode("");
+      await reload();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Parrainage indisponible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <AppShell title="Parrainage" back="/compte" active="compte">
       {offline ? <OfflineBanner onRetry={() => void reload()} /> : null}
+      {notice ? <p role="status">{notice}</p> : null}
       <PageGrid cols={2}>
         <ContentCard>
           <SectionHeading>Votre code</SectionHeading>
-          <div className="font-display text-3xl font-black text-primary sm:text-4xl">{data.code}</div>
+          {data.code ? (
+            <>
+              <p className="break-all font-display text-xl font-bold text-primary">{data.code}</p>
+              <Button variant="outline" onClick={() => void navigator.clipboard.writeText(data.code).then(
+                () => setNotice("Code copié."), () => setNotice("Sélectionnez le code pour le copier."),
+              )}>Copier le code</Button>
+            </>
+          ) : <Button disabled={!canWrite} onClick={() => void update("code")}>Créer mon code</Button>}
+          <InfoRow label="Comptes parrainés">{data.referred}</InfoRow>
         </ContentCard>
         <ContentCard>
-          <InfoRow label="Filleuls">{data.referred || 0}</InfoRow>
-          <InfoRow label="Gains">{fcfa(data.earned)} F</InfoRow>
+          <SectionHeading>Code reçu</SectionHeading>
+          {data.redeemed ? <p>Un code est associé à votre compte.</p> : (
+            <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void update("redeem"); }}>
+              <label htmlFor="referral-code">Code de parrainage</label>
+              <input id="referral-code" className="rounded border p-2" value={code} maxLength={16}
+                autoComplete="off" autoCapitalize="characters" disabled={!canWrite}
+                onChange={(event) => setCode(event.target.value.toUpperCase())} />
+              <Button type="submit" disabled={!canWrite || !/^[0-9A-F]{16}$/.test(code)}>Utiliser ce code</Button>
+            </form>
+          )}
         </ContentCard>
       </PageGrid>
     </AppShell>
