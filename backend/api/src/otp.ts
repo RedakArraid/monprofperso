@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 import { pool } from "./db";
 import { ValidationError } from "./validate";
 import { AuthError, isDemoMode } from "./auth";
-import { currentConsentVersion } from "./consent";
+import { currentLegalConsent } from "./consent";
 
 export const OTP_SETTING_KEYS = [
   "otp_enabled",
@@ -170,7 +170,9 @@ export async function getOtpChannels() {
   const defaultChannel = configuredDefault === "email" && email ? "email" : "whatsapp";
   const parsedTtl = parseInt(s.otp_code_ttl_minutes || "10", 10);
   const ttl = Number.isFinite(parsedTtl) ? Math.min(30, Math.max(1, parsedTtl)) : 10;
-  return { demo, enabled, whatsapp, email, defaultChannel, codeLength: 6, ttlMinutes: ttl, consentVersion: await currentConsentVersion() };
+  const legal = await currentLegalConsent();
+  const consentVersion = process.env.NODE_ENV === "production" && !legal.published ? null : legal.version;
+  return { demo, enabled, whatsapp, email, defaultChannel, codeLength: 6, ttlMinutes: ttl, consentVersion };
 }
 
 async function sendWhatsApp(settings: Record<string, string>, phone: string, code: string, ttl: number) {

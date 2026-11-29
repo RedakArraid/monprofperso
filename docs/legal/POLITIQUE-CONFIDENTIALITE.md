@@ -1,6 +1,6 @@
 # Politique de confidentialité, Mon Prof Perso (MP²)
 
-**Version : 2026-06**
+**Brouillon du 29 novembre 2026**
 
 > ⚠️ **Modèle à faire valider par un conseil juridique ivoirien avant publication.**
 > Conforme à la **Loi N°2013-450 du 19 juin 2013** relative à la protection des
@@ -14,15 +14,13 @@ Le responsable de traitement est ⟨raison sociale, RCCM, siège à Abidjan⟩
 
 ## 2. Données collectées
 - **Identification** : nom et prénoms, numéro de téléphone, rôle, e-mail (optionnel).
-- **Compte & usage** : réservations, messages, avis, notifications.
+- **Compte et usage** — identifiant de compte, demandes, réservations, avis, progression, préférences et notifications.
 - **Suivi pédagogique** : matières, résultats et progression (concernant des
   Élèves, souvent mineurs).
 - **Données financières** : moyens de paiement Mobile Money, transactions.
 - **Localisation** : lieu du cours à domicile (pour l'organisation).
-- **Données Professeur** : expérience, niveaux, profil public.
-
-Aucune **donnée sensible** au sens de la loi (origine, santé, opinions,
-biométrie, etc.) n'est collectée.
+- **Données Professeur** — profil, matières, expérience et, lors d’une candidature, photo, justificatifs d’identité et diplômes. Les pièces de candidature sont accessibles aux personnes autorisées à traiter le dossier.
+- **Sécurité du compte** — preuve de vérification du téléphone, données nécessaires à la session et compteurs de tentatives de vérification.
 
 ## 3. Finalités
 Les données sont traitées pour : créer et gérer les comptes ; mettre en relation
@@ -37,17 +35,10 @@ respect des obligations légales.
 - **Obligation légale** (comptabilité, etc.).
 
 ## 5. Hébergement et localisation des données
-Les données (base et fichiers) sont **hébergées en Côte d'Ivoire**, donc dans
-l'**espace CEDEAO**. Aucun transfert hors CEDEAO n'est réalisé pour l'hébergement.
-En cas de recours futur à un sous-traitant situé hors CEDEAO, l'Éditeur
-accomplira les formalités requises auprès de l'ARTCI et en informera les
-personnes concernées.
+Le site, l’API et la base de données utilisent un serveur Contabo. Les fichiers et les sauvegardes chiffrées utilisent le stockage privé Cloudflare R2. ⟨Renseigner les pays et garanties contractuelles applicables aux hébergements et aux transferts après vérification auprès des prestataires.⟩
 
 ## 6. Destinataires
-Les données sont accessibles aux seuls services habilités de l'Éditeur et, le cas
-échéant, aux sous-traitants techniques (hébergement) tenus à la confidentialité.
-Les coordonnées d'un Professeur et d'un Parent/Élève ne sont partagées qu'aux fins
-de la prestation réservée.
+Les données sont accessibles aux personnes habilitées par l’Éditeur et aux prestataires nécessaires au service. Le numéro utilisé pour la vérification est transmis à la passerelle OpenWA pour envoyer un code via WhatsApp. Le prestataire de paiement choisi reçoit les éléments nécessaires au traitement et à la vérification du règlement. Les participants à un cours confirmé accèdent aux informations du rendez-vous selon leur rôle.
 
 ## 7. Durée de conservation
 Les données sont conservées le temps nécessaire aux finalités, puis archivées ou
@@ -57,8 +48,7 @@ supprimées selon les délais légaux (notamment comptables pour les transaction
 ## 8. Sécurité
 Mesures mises en œuvre : authentification par jeton signé (JWT), cloisonnement
 des données par utilisateur, secrets hors code (variables d'environnement),
-stockage des fichiers sur un service dédié. En production : HTTPS/TLS et
-chiffrement au repos (base et fichiers).
+stockage privé des fichiers sur Cloudflare R2. Les échanges passent par HTTPS et les sauvegardes sont chiffrées.
 
 ## 9. Droits des personnes
 Conformément à la Loi N°2013-450, vous disposez d'un droit d'**accès**, de

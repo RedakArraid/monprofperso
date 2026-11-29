@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/select";
 import { useEffect, useState, type FormEvent } from "react";
 
 type Session = { session: true; user: User };
-type Channels = { demo: boolean; whatsapp: boolean; email: boolean; defaultChannel: "whatsapp" | "email"; consentVersion: string };
+type Channels = { demo: boolean; whatsapp: boolean; email: boolean; defaultChannel: "whatsapp" | "email"; consentVersion: string | null };
 
 function finishLogin(user: User) {
   const next = new URLSearchParams(window.location.hash.split("?")[1] || "").get("next");
@@ -211,10 +211,12 @@ export function LoginPage() {
                     {tab === "signup" ? (
                       <>
                         <p className="text-xs text-muted-foreground">Votre numéro sera vérifié par WhatsApp.</p>
-                        <label className="flex items-start gap-2 text-sm"><input type="checkbox" required disabled={!channels?.consentVersion} checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" />
-                          <span>J&apos;accepte les <a href={`${apiBase()}/api/legal/cgu/file?v=${encodeURIComponent(channels?.consentVersion || "")}`} target="_blank" rel="noreferrer" className="underline">CGU</a> et la <a href={`${apiBase()}/api/legal/confidentialite/file?v=${encodeURIComponent(channels?.consentVersion || "")}`} target="_blank" rel="noreferrer" className="underline">politique de confidentialité</a>.</span>
-                        </label>
-                        <p className="text-xs text-muted-foreground">{channels?.consentVersion ? `Version présentée : ${channels.consentVersion}` : "Chargement de la version des documents…"}</p>
+                        {channels?.consentVersion ? <>
+                          <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" />
+                            <span>J&apos;accepte les <a href={`${apiBase()}/api/legal/cgu/file?v=${encodeURIComponent(channels.consentVersion)}`} target="_blank" rel="noreferrer" className="underline">CGU</a> et la <a href={`${apiBase()}/api/legal/confidentialite/file?v=${encodeURIComponent(channels.consentVersion)}`} target="_blank" rel="noreferrer" className="underline">politique de confidentialité</a>.</span>
+                          </label>
+                          <p className="text-xs text-muted-foreground">Version des documents {channels.consentVersion}</p>
+                        </> : <p className="text-sm text-muted-foreground">{channels ? "La création de compte sera disponible à la publication des documents contractuels." : "Chargement des documents contractuels…"}</p>}
                         {role === "student" ? <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={parentalConsent} onChange={(e) => setParentalConsent(e.target.checked)} className="mt-1" />
                           <span>Je dispose de l&apos;accord de mon responsable légal.</span></label> : null}
                       </>

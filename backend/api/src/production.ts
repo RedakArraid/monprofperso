@@ -33,17 +33,21 @@ export async function operationSettings(): Promise<Record<string, string>> {
   return out;
 }
 
+// Signatures des lignes livrées par le seed historique.
+export const DEMO_TEACHER = `((name='Koffi N''Guessan' AND reviews_count=128)
+  OR (name='Ibrahim Diallo' AND reviews_count=210)
+  OR (name='Adjoua Yao' AND reviews_count=88) OR (name='Mariam Touré' AND reviews_count=74))`;
+export const DEMO_REVIEW = `(course_id IS NULL AND author_name IN ('Fatou B.','Konan A.')
+  AND time_ago IN ('il y a 2 semaines','il y a 1 mois'))`;
+
 /** These signatures identify shipped fixtures, never authorize automatic deletion. */
 export async function auditProductionData() {
   const accounts = (await pool.query(`SELECT id FROM users WHERE deleted_at IS NULL AND (
     (phone='+2250758421903' AND full_name='Aya Koné') OR
     (phone='+2250707001234' AND full_name='Koffi N''Guessan') OR
     (phone='+2250705001122' AND full_name='Ibrahim Diallo') OR phone='+2250700000001') ORDER BY id`)).rows;
-  const teachers = (await pool.query(`SELECT id FROM teachers WHERE archived_at IS NULL AND (
-    (name='Koffi N''Guessan' AND reviews_count=128) OR (name='Ibrahim Diallo' AND reviews_count=210)
-    OR (name='Adjoua Yao' AND reviews_count=88) OR (name='Mariam Touré' AND reviews_count=74)) ORDER BY id`)).rows;
-  const reviews = (await pool.query(`SELECT id FROM reviews WHERE course_id IS NULL AND
-    author_name IN ('Fatou B.','Konan A.') AND time_ago IN ('il y a 2 semaines','il y a 1 mois') ORDER BY id`)).rows;
+  const teachers = (await pool.query(`SELECT id FROM teachers WHERE archived_at IS NULL AND ${DEMO_TEACHER} ORDER BY id`)).rows;
+  const reviews = (await pool.query(`SELECT id FROM reviews WHERE ${DEMO_REVIEW} ORDER BY id`)).rows;
   const unknownPayments = Number((await pool.query(`SELECT count(*) FROM courses c WHERE c.payment_status='paid'
     AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.course_id=c.id AND p.status='success'
       AND p.funds_verified_at IS NOT NULL AND p.verification_source='provider')`)).rows[0].count);
@@ -113,7 +117,7 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
   const missing = OPERATION_SETTINGS.filter((key) => !meaningful(operations[key]));
   add("operating_policies", "Exploitant, hébergement et règles commerciales", missing.length === 0,
     missing.length ? `Champs à compléter : ${missing.join(", ")}.` : "Informations renseignées ; leur validation est une décision de l'exploitant.");
-  const catalog = Number((await pool.query(`SELECT count(*) FROM teachers t WHERE t.archived_at IS NULL AND t.verified=true AND t.price_per_hour>0
+  const catalog = Number((await pool.query(`SELECT count(*) FROM teachers t WHERE t.archived_at IS NULL AND t.verified=true AND t.price_per_hour>0 AND NOT ${DEMO_TEACHER}
     AND EXISTS(SELECT 1 FROM users u WHERE u.teacher_id=t.id AND u.role='teacher' AND u.deleted_at IS NULL)`)).rows[0].count);
   add("catalog", "Catalogue réel prêt", catalog > 0, "Au moins un professeur vérifié avec un tarif valide ; contrôle humain documenté dans la revue des données.");
   const worker = (await pool.query("SELECT last_success_at,last_error FROM worker_heartbeats WHERE worker='operations'")).rows[0];
