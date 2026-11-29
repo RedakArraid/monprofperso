@@ -9,11 +9,13 @@ const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex")
 async function run() {
   const [apkPath] = process.argv.slice(2);
   if (!apkPath || !apkPath.endsWith(".apk") || process.argv.length !== 3) throw new Error("Usage: node dist/publishAndroid.js VERSION.apk");
-  const expectedSigner = (process.env.PLAY_SIGNING_SHA256 ?? "").replace(/:/g, "").toLowerCase();
-  if (!/^[a-f\d]{64}$/.test(expectedSigner)) throw new Error("PLAY_SIGNING_SHA256 doit être l’empreinte de la clé de signature Play.");
+  const signingFingerprint = process.env.ANDROID_RELEASE_SIGNING_SHA256 ?? process.env.PLAY_SIGNING_SHA256 ?? "";
+  const expectedSigner = signingFingerprint.trim().replace(/:/g, "").toLowerCase();
+  if (!/^[a-f\d]{64}$/.test(expectedSigner)) throw new Error("ANDROID_RELEASE_SIGNING_SHA256 doit contenir l’empreinte du certificat de distribution.");
   const signer = execFileSync(process.env.APKSIGNER_BIN || "apksigner", ["verify", "--print-certs", apkPath], { encoding: "utf8" });
-  const certificates = [...signer.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f\d]{64})$/gm)];
-  if (certificates.length !== 1 || certificates[0][1] !== expectedSigner) throw new Error("La signature de l’APK diffère de celle de Google Play.");
+  const fingerprints = signer.matchAll(/^(?:Signer #\d+|V[\d.]+ Signer(?: #\d+)?):? certificate SHA-256 digest: ([a-f\d]{64})$/gm);
+  const certificates = new Set(Array.from(fingerprints, (match) => match[1]));
+  if (certificates.size !== 1 || !certificates.has(expectedSigner)) throw new Error("La signature de l’APK diffère du certificat de distribution configuré.");
   const metadata = execFileSync(process.env.AAPT_BIN || "aapt", ["dump", "badging", apkPath], { encoding: "utf8" });
   const identity = /^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/m.exec(metadata);
   if (!identity || identity[1] !== ANDROID_PACKAGE || metadata.split("\n").includes("application-debuggable")) {
