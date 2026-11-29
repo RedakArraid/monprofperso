@@ -31,6 +31,8 @@ import {
   PaymentOtpPage,
   PaymentPage,
   ReferralPage,
+  CommerceOrderPage,
+  CommerceOrdersPage,
   ResourcesPage,
   SubscriptionPage,
   WalletPage,
@@ -91,6 +93,8 @@ export default function App() {
               <Route path="/portefeuille" element={<WalletPage />} />
               <Route path="/groupes" element={<CapabilityGate name="groups" title="Cours en groupe"><GroupsPage /></CapabilityGate>} />
               <Route path="/groupes/:id" element={<CapabilityGate name="groups" title="Cours en groupe"><GroupDetailPage /></CapabilityGate>} />
+              <Route path="/commandes" element={<CommerceOrdersPage />} />
+              <Route path="/commande/:id" element={<CommerceOrderPage />} />
               <Route path="/abonnement" element={<CapabilityGate name="subscriptions" title="Abonnement"><SubscriptionPage /></CapabilityGate>} />
               <Route path="/parrainage" element={<CapabilityGate name="referrals" title="Parrainage"><ReferralPage /></CapabilityGate>} />
               <Route path="/ressources" element={<ResourcesPage />} />

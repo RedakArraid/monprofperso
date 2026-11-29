@@ -122,6 +122,21 @@ interface MonProfPersoApi {
     @GET("api/courses/{id}")
     suspend fun courseDetails(@Path("id") id: Int): CourseDetailsDto
 
+    @GET("api/referral")
+    suspend fun referral(): ReferralDto
+
+    @POST("api/referral/code")
+    suspend fun createReferral(): ReferralDto
+
+    @POST("api/referral/redeem")
+    suspend fun redeemReferral(@Body body: Map<String, String>): ReferralDto
+
+    @GET("api/courses/{id}/messages")
+    suspend fun courseMessages(@Path("id") id: Int, @Query("before") before: Int? = null): CourseMessagePageDto
+
+    @POST("api/courses/{id}/messages")
+    suspend fun sendCourseMessage(@Path("id") id: Int, @Body body: Map<String, String>): CourseMessageDto
+
     @retrofit2.http.PUT("api/courses/{id}/details")
     suspend fun updateCourseDetails(@Path("id") id: Int, @Body body: Map<String, @JvmSuppressWildcards Any?>): CourseDetailsDto
 
@@ -172,6 +187,18 @@ interface MonProfPersoApi {
 
     @GET("api/groups")
     suspend fun groups(): List<GroupDto>
+
+    @GET("api/groups/{id}")
+    suspend fun group(@Path("id") id: Int): GroupDto
+
+    @GET("api/commerce/orders")
+    suspend fun commerceOrders(): List<CommerceOrderDto>
+
+    @POST("api/commerce/orders")
+    suspend fun joinGroup(@Body body: Map<String, @JvmSuppressWildcards Any>): CommerceOrderDto
+
+    @GET("api/subscription/mine")
+    suspend fun subscriptionStatus(): SubscriptionStatusDto
 
     @GET("api/subscription/plans")
     suspend fun plans(): List<PlanDto>

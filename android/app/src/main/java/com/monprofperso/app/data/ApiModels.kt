@@ -179,7 +179,12 @@ data class GroupDto(
     val kind: String = "regular",
     @SerializedName("start_date") val startDate: String? = null,
     @SerializedName("end_date") val endDate: String? = null,
+    @SerializedName("subscription_plan_id") val subscriptionPlanId: Int? = null,
+    val program: List<String>? = null,
 )
+
+data class CommerceOrderDto(val id: String, val groupId: Int?, val planId: Int?, val title: String, val status: String, val deliveryNotes: String?)
+data class SubscriptionStatusDto(val plan: String?, val validUntil: String?)
 
 data class PlanDto(val name: String, val detail: String, val price: Int, val popular: Boolean, val suffix: String?)
 
@@ -306,6 +311,12 @@ data class CourseFinanceDto(
     val refundPendingAmount: Int, val teacherDue: Int?, val teacherReleasable: Int,
     val teacherReserved: Int, val teacherPaid: Int, val reviewRequired: Boolean,
 )
+data class ReferralDto(val code: String, val referred: Int, val redeemed: Boolean)
+
+data class CourseMessageDto(val id: Int, val body: String, val mine: Boolean, val sentAt: String)
+
+data class CourseMessagePageDto(val messages: List<CourseMessageDto>, val nextBefore: Int?, val canSend: Boolean)
+
 data class CourseDetailsDto(
     val course: CourseDto, val contacts: CourseContactsDto,
     val scheduleRequests: List<ScheduleRequestDto>, val reports: List<CourseReportDto>,

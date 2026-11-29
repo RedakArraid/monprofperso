@@ -227,6 +227,8 @@ export function AccountPage() {
               <MenuRow to="/enfants" label="Mes enfants" />
               <MenuRow to="/ressources" label={isTeacher ? "Mes documents" : "Ressources"} />
               {capabilities.subscriptions ? <MenuRow to="/abonnement" label="Abonnement" /> : null}
+              {capabilities.groups ? <MenuRow to="/groupes" label="Cours en groupe" /> : null}
+              {capabilities.groups || capabilities.subscriptions ? <MenuRow to="/commandes" label="Mes commandes" /> : null}
             </div>
             <div>
               {capabilities.referrals ? <MenuRow to="/parrainage" label="Parrainage" /> : null}

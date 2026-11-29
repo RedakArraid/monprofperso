@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppShell, ContentCard, Empty, InfoRow, OfflineBanner, PageGrid, PageStack, SectionHeading } from "@/components/layout";
 import { Badge } from "@/components/ui/badge";
+import { CourseMessages } from "@/components/CourseMessages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -199,6 +200,7 @@ export function CourseDetailPage() {
       {data.review ? <ContentCard><SectionHeading>Avis publié pour ce cours</SectionHeading><p>★ {data.review.rating} / 5</p><p className="mt-2 whitespace-pre-wrap text-sm">{data.review.text}</p></ContentCard> : null}
       {data.reports.length ? <ContentCard><SectionHeading>Comptes rendus</SectionHeading><div className="space-y-4">{data.reports.map((report) => <div key={report.id} className="border-b pb-3"><p className="font-semibold">{report.actorRole === "teacher" ? "Professeur" : report.actorRole === "admin" ? "Équipe" : "Famille"} · {statusLabel(report.outcome)}</p><p className="whitespace-pre-wrap text-sm">{report.note}</p>{report.progressSummary ? <p className="mt-2 whitespace-pre-wrap text-sm"><strong>Bilan pédagogique : </strong>{report.progressSummary}</p> : null}<p className="mt-2 text-xs text-muted-foreground">{courseDate(report.createdAt)}</p></div>)}</div></ContentCard> : null}
       {data.financialOperations?.length ? <ContentCard><SectionHeading>Demandes financières</SectionHeading><div className="space-y-4">{data.financialOperations.map((operation) => <div key={operation.id} className="border-b pb-3"><p className="font-semibold">{operation.kind === "refund" ? "Remboursement" : "Reversement"} n°{operation.id} · {fcfa(operation.amount)} F</p><p className="text-sm">{operation.status === "verified" ? "Confirmé par le prestataire" : statusLabel(operation.status)}</p><p className="text-sm">{operation.decisionReason || operation.reason}</p>{operation.providerReference ? <p className="break-all text-xs">Référence : {operation.providerReference}</p> : null}</div>)}</div></ContentCard> : null}
+      {capabilities.messaging && course.accepted && id ? <CourseMessages key={id} courseId={id} serviceOpen={capabilities.serviceOpen === true} /> : null}
       <ContentCard><SectionHeading>Historique du cours</SectionHeading>{data.events.length ? <ol className="space-y-3">{data.events.map((event) => <li key={event.id} className="border-b pb-3 text-sm"><strong>{courseEventLabel(event.type)}</strong><p>{courseDate(event.createdAt)}</p>{typeof event.details?.reason === "string" ? <p className="whitespace-pre-wrap">{event.details.reason}</p> : null}</li>)}</ol> : <p className="text-sm">Aucun événement supplémentaire.</p>}</ContentCard>
     </PageGrid>
   </AppShell>;
