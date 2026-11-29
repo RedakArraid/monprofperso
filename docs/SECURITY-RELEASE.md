@@ -44,7 +44,7 @@ Les valeurs réelles restent hors Git.
 | --- | --- |
 | `POSTGRES_PASSWORD`, `JWT_SECRET` | Secrets propres à l’environnement ; secret JWT aléatoire d’au moins 32 caractères |
 | `ADMIN_BOOTSTRAP_PHONE` | Numéro effectivement contrôlé et différent du seed ; utilisé si le seed est encore administrateur |
-| `OTP_*` | Fournisseur WhatsApp et session opérationnels avant la première connexion administrateur ; les variables surchargent les réglages de la console |
+| `OTP_*` | Configurer les destinations côté serveur avec `OTP_WHATSAPP_BASE_URL`, `OTP_WHATSAPP_SESSION_ID`, `OTP_SMTP_HOST`, `OTP_SMTP_PORT` et `OTP_SMTP_SECURE`. Recopier les anciens réglages de la console dans l’environnement de déploiement. Vérifier WhatsApp avant la première connexion administrateur. |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` en staging, `sk_live_…` en production ; l’absence de clé laisse le paiement indisponible |
 | `TRUST_PROXY` | Adresses ou CIDR des proxies réellement utilisés ; aucune confiance globale dans les en-têtes entrants |
 | `S3_*` | Bucket et accès propres à l’environnement si le stockage objet est utilisé ; sinon les fichiers sont conservés en BYTEA |
@@ -127,7 +127,7 @@ Les anciennes acceptations dont les PDF ne peuvent être identifiés gardent
 
 ## Validation technique et limites
 
-La vérification locale du 29 novembre 2026 a validé **170 tests API** sur
+La vérification locale du 29 novembre 2026 a validé **171 tests API** sur
 PostgreSQL 16, **26 tests web**, **15 tests JVM Android** et **10 XCTest** sur
 simulateur iOS. La compilation TypeScript, le build Vite, le lint web,
 les builds Android Staging et Release avec R8 et le build iOS Release sans

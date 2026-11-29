@@ -25,6 +25,9 @@ export const OTP_SETTING_KEYS = [
 ] as const;
 
 const SECRET_KEYS = new Set(["otp_whatsapp_api_key", "otp_smtp_pass"]);
+const SERVER_KEYS = new Set([
+  "otp_whatsapp_base_url", "otp_whatsapp_session_id", "otp_smtp_host", "otp_smtp_port", "otp_smtp_secure",
+]);
 export const OTP_SECRET_MASK = "********";
 
 const OTP_CHANNELS = ["whatsapp", "email"] as const;
@@ -53,16 +56,26 @@ function toWhatsAppId(phone: string): string {
   return `${phone.replace(/\D/g, "")}@c.us`;
 }
 
-function normalizeWhatsAppBaseUrl(base: string): string {
-  return base.trim().replace(/\/$/, "");
-}
-
 /** OpenWA Gateway — POST /api/sessions/{sessionId}/messages/send-text */
-export function openWaSendTextUrl(settings: Record<string, string>): string {
-  const base = normalizeWhatsAppBaseUrl(settings.otp_whatsapp_base_url);
-  const sessionId = settings.otp_whatsapp_session_id?.trim();
-  const apiBase = base.endsWith("/api") ? base : `${base}/api`;
-  return `${apiBase}/sessions/${encodeURIComponent(sessionId!)}/messages/send-text`;
+function openWaSendTextUrl(): URL {
+  const configuredUrl = process.env.OTP_WHATSAPP_BASE_URL?.trim();
+  let url: URL;
+  try {
+    url = new URL(configuredUrl ?? "");
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new Error("invalid_openwa_url");
+    }
+  } catch {
+    throw new ValidationError("otp_whatsapp_base_url", "Configurez l’URL OpenWA sur le serveur.");
+  }
+  const sessionId = process.env.OTP_WHATSAPP_SESSION_ID?.trim();
+  if (!sessionId || sessionId === "." || sessionId === "..") {
+    throw new ValidationError("otp_whatsapp_session_id", "Configurez la session OpenWA sur le serveur.");
+  }
+  const basePath = url.pathname.replace(/\/$/, "");
+  const apiPath = basePath.endsWith("/api") ? basePath : `${basePath}/api`;
+  url.pathname = `${apiPath}/sessions/${encodeURIComponent(sessionId)}/messages/send-text`;
+  return url;
 }
 
 function whatsAppAuthHeaders(apiKey: string | undefined): Record<string, string> {
@@ -80,7 +93,7 @@ async function postOpenWaSendText(
   to: string,
   content: string
 ): Promise<void> {
-  const url = openWaSendTextUrl(settings);
+  const url = openWaSendTextUrl();
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), PROVIDER_TIMEOUT_MS);
   try {
@@ -113,7 +126,7 @@ export async function loadOtpSettings(): Promise<Record<string, string>> {
   // Configuration possible avant la première connexion administrateur.
   for (const key of OTP_SETTING_KEYS) {
     const configured = process.env[key.toUpperCase()];
-    if (configured !== undefined) out[key] = configured;
+    if (configured !== undefined || SERVER_KEYS.has(key)) out[key] = configured ?? "";
   }
   return out;
 }
@@ -131,7 +144,7 @@ export async function saveOtpSettings(
   updatedBy: number
 ): Promise<void> {
   for (const [key, value] of Object.entries(updates)) {
-    if (!OTP_SETTING_KEYS.includes(key as (typeof OTP_SETTING_KEYS)[number])) continue;
+    if (SERVER_KEYS.has(key) || !OTP_SETTING_KEYS.includes(key as (typeof OTP_SETTING_KEYS)[number])) continue;
     await pool.query(
       `INSERT INTO app_settings (key, value, updated_at, updated_by)
        VALUES ($1, $2, now(), $3)
@@ -146,8 +159,11 @@ export async function getOtpChannels() {
   const s = await loadOtpSettings();
   const demo = isDemoMode();
   const enabled = isTrue(s.otp_enabled);
-  const whatsapp = enabled && isTrue(s.otp_whatsapp_enabled)
-    && !!s.otp_whatsapp_base_url.trim() && !!s.otp_whatsapp_session_id.trim();
+  let whatsapp = enabled && isTrue(s.otp_whatsapp_enabled);
+  if (whatsapp) {
+    try { openWaSendTextUrl(); }
+    catch { whatsapp = false; }
+  }
   const email = enabled && isTrue(s.otp_smtp_enabled) && !!s.otp_smtp_host.trim();
   const configuredDefault = OTP_CHANNELS.includes(s.otp_default_channel as OtpChannel)
     ? s.otp_default_channel : "whatsapp";
@@ -446,6 +462,7 @@ export function mergeOtpSettingsBody(
 ): Record<string, string> {
   const updates: Record<string, string> = {};
   for (const key of OTP_SETTING_KEYS) {
+    if (SERVER_KEYS.has(key)) continue;
     const raw = body[key];
     if (raw === undefined || raw === null) continue;
     if (typeof raw !== "string") continue;
@@ -468,6 +485,7 @@ export function mergeOtpSettingsForTest(
   const merged = { ...saved };
   const src = form ?? {};
   for (const key of OTP_SETTING_KEYS) {
+    if (SERVER_KEYS.has(key)) continue;
     const raw = src[key];
     if (raw === undefined || raw === null) continue;
     if (typeof raw !== "string") continue;
@@ -488,12 +506,6 @@ const TEST_EMAIL_BODY =
   "Bonjour,\n\nCeci est un message de test de la configuration SMTP Mon Prof Perso.\n\n— Mon Prof Perso";
 
 export async function testWhatsApp(settings: Record<string, string>, phone: string): Promise<void> {
-  if (!settings.otp_whatsapp_base_url?.trim()) {
-    throw new ValidationError("otp_whatsapp_base_url", "URL OpenWA requise");
-  }
-  if (!settings.otp_whatsapp_session_id?.trim()) {
-    throw new ValidationError("otp_whatsapp_session_id", "session ID requis (nom de session OpenWA)");
-  }
   await postOpenWaSendText(settings, phone, TEST_WHATSAPP_MSG);
 }
 

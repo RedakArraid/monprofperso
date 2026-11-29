@@ -71,8 +71,10 @@ before(async () => {
   });
   await new Promise(resolve => provider.listen(0,'127.0.0.1',resolve));
   providerUrl = `http://127.0.0.1:${provider.address().port}`;
+  process.env.OTP_WHATSAPP_BASE_URL = providerUrl;
+  process.env.OTP_WHATSAPP_SESSION_ID = 'local-regression';
   for (const [key,value] of Object.entries({ otp_enabled: 'true', otp_whatsapp_enabled: 'true',
-    otp_whatsapp_base_url: providerUrl, otp_whatsapp_session_id: 'local-regression', otp_whatsapp_api_key: 'local-only-key' })) {
+    otp_whatsapp_api_key: 'local-only-key' })) {
     await pool.query(`INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, [key,value]);
   }
 });

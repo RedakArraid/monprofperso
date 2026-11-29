@@ -16,6 +16,7 @@
     "@aws-sdk/client-s3": "^3.1179.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
+    "express-rate-limit": "8.7.5",
     "node-pg-migrate": "^9.0.0",
     "nodemailer": "^10.2.1",
     "pg": "^8.12.0"

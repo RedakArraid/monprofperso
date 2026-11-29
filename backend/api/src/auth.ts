@@ -125,8 +125,12 @@ export function sessionCookieOptions() {
 }
 
 export function requestToken(req: Request): string | undefined {
-  const bearer = (req.header("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1];
-  if (bearer) return bearer;
+  const authorization = req.header("authorization") ?? "";
+  if (authorization.slice(0, 6).toLowerCase() === "bearer" &&
+      (authorization[6] === " " || authorization[6] === "\t")) {
+    const bearer = authorization.slice(7).trim();
+    if (bearer) return bearer;
+  }
   if (!usesWebSession(req)) return undefined;
   const origin = req.header("origin");
   const readOnly = ["GET", "HEAD", "OPTIONS"].includes(req.method);

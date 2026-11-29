@@ -34,13 +34,8 @@ function collectOtpForm() {
     otp_code_ttl_minutes: $("#otp_code_ttl_minutes")?.value.trim() ?? "",
     otp_default_channel: $("#otp_default_channel")?.value ?? "whatsapp",
     otp_whatsapp_enabled: boolVal("#otp_whatsapp_enabled"),
-    otp_whatsapp_base_url: $("#otp_whatsapp_base_url")?.value.trim() ?? "",
     otp_whatsapp_api_key: $("#otp_whatsapp_api_key")?.value ?? "",
-    otp_whatsapp_session_id: $("#otp_whatsapp_session_id")?.value.trim() ?? "",
     otp_smtp_enabled: boolVal("#otp_smtp_enabled"),
-    otp_smtp_host: $("#otp_smtp_host")?.value.trim() ?? "",
-    otp_smtp_port: $("#otp_smtp_port")?.value.trim() ?? "",
-    otp_smtp_secure: boolVal("#otp_smtp_secure"),
     otp_smtp_user: $("#otp_smtp_user")?.value.trim() ?? "",
     otp_smtp_pass: $("#otp_smtp_pass")?.value ?? "",
     otp_smtp_from: $("#otp_smtp_from")?.value.trim() ?? "",
@@ -79,11 +74,11 @@ async function renderOtp(root) {
         ${boolField("otp_whatsapp_enabled", "Activer")}
         <div class="field full">
           <label for="otp_whatsapp_base_url">URL</label>
-          <input id="otp_whatsapp_base_url" value="${esc(s.otp_whatsapp_base_url || "")}" placeholder="http://openwa:2785">
+          <input id="otp_whatsapp_base_url" value="${esc(s.otp_whatsapp_base_url || "")}" placeholder="Configurée sur le serveur" readonly>
         </div>
         <div class="field">
           <label for="otp_whatsapp_session_id">Session</label>
-          <input id="otp_whatsapp_session_id" value="${esc(s.otp_whatsapp_session_id || "")}" placeholder="monprofperso">
+          <input id="otp_whatsapp_session_id" value="${esc(s.otp_whatsapp_session_id || "")}" placeholder="Configurée sur le serveur" readonly>
         </div>
         <div class="field full">
           <label for="otp_whatsapp_api_key">Clé API</label>
@@ -104,13 +99,13 @@ async function renderOtp(root) {
         ${boolField("otp_smtp_enabled", "Activer")}
         <div class="field">
           <label for="otp_smtp_host">Serveur</label>
-          <input id="otp_smtp_host" value="${esc(s.otp_smtp_host || "")}" placeholder="smtp.example.com">
+          <input id="otp_smtp_host" value="${esc(s.otp_smtp_host || "")}" placeholder="Configuré sur le serveur" readonly>
         </div>
         <div class="field">
           <label for="otp_smtp_port">Port</label>
-          <input id="otp_smtp_port" value="${esc(s.otp_smtp_port || "587")}">
+          <input id="otp_smtp_port" value="${esc(s.otp_smtp_port || "587")}" readonly>
         </div>
-        ${boolField("otp_smtp_secure", "TLS (465)")}
+        <div class="field"><span>TLS implicite</span><strong>${["true", "1"].includes(s.otp_smtp_secure) ? "Activé" : "Désactivé"}</strong></div>
         <div class="field">
           <label for="otp_smtp_user">Utilisateur</label>
           <input id="otp_smtp_user" value="${esc(s.otp_smtp_user || "")}">
@@ -140,7 +135,6 @@ async function renderOtp(root) {
   setCheck("#otp_demo_mode", s.otp_demo_mode);
   setCheck("#otp_whatsapp_enabled", s.otp_whatsapp_enabled);
   setCheck("#otp_smtp_enabled", s.otp_smtp_enabled);
-  setCheck("#otp_smtp_secure", s.otp_smtp_secure);
   $("#otp_default_channel").value = s.otp_default_channel === "email" ? "email" : "whatsapp";
 
   async function runTest(btn, channel, destinationId, label) {

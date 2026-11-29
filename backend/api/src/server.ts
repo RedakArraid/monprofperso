@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import { rateLimit } from "express-rate-limit";
 import { applyMigrations } from "./migrations";
 import { api } from "./routes";
 import { pool, waitForDb } from "./db";
@@ -20,6 +21,13 @@ app.use(cors({ credentials: true, origin(origin, callback) {
 } }));
 app.use((_req, res, next) => { res.setHeader("X-Content-Type-Options", "nosniff"); next(); });
 app.use(requestLogger);
+app.use("/api", rateLimit({
+  windowMs: 60_000,
+  limit: 600,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "rate_limited", message: "Trop de requêtes. Réessayez dans un instant." },
+}));
 app.use(limitPublicForms);
 
 // Webhook Paystack : corps brut pour vérification HMAC SHA512.

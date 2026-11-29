@@ -19,7 +19,7 @@ const express = require('express');
 const { pool } = require('../dist/db.js');
 const { optionalAuth, requireAuth, requireAdmin, requireTeacher, signJwt } = require('../dist/auth.js');
 const { registerAuthRoutes } = require('../dist/authRoutes.js');
-const { testSmtp } = require('../dist/otp.js');
+const { runOtpIntegrationTest, testSmtp } = require('../dist/otp.js');
 const nonce = String(Date.now()).slice(-7);
 const phones = [];
 let sequence = 0;
@@ -65,6 +65,11 @@ before(async () => {
     if (providerStalls) return;
     if (providerFails) { res.writeHead(503).end('{}'); return; }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body.text === 'Test Mon Prof Perso — intégration WhatsApp OK.') {
+      assert.equal(req.url, '/api/sessions/auth-test/messages/send-text');
+      res.writeHead(200).end('{}');
+      return;
+    }
     const match = body.text.match(/: (\d{6})\./);
     if (!match) { res.writeHead(400).end('{}'); return; }
     codes.set('+' + body.chatId.replace('@c.us', ''), match[1]);
@@ -133,6 +138,14 @@ test('web : cookie HttpOnly, origine contrôlée et révocation après déconnex
   assert.equal((await fetch(base+'/private', { headers: authenticated })).status, 200);
   assert.equal((await fetch(base+'/auth/logout', { method: 'POST', headers: authenticated })).status, 204);
   assert.equal((await fetch(base+'/private', { headers: authenticated })).status, 401);
+});
+
+test('OTP : le test administrateur utilise la passerelle et la session configurées sur le serveur', async () => {
+  const result = await runOtpIntegrationTest({
+    channel: 'whatsapp', phone: '+2250758421903',
+    formSettings: { otp_whatsapp_base_url: 'https://example.invalid', otp_whatsapp_session_id: 'non-configuree' },
+  });
+  assert.equal(result.ok, true);
 });
 
 test('OTP : les fournisseurs bloqués sont interrompus sans livrer le challenge', { timeout: 23_000 }, async () => {
