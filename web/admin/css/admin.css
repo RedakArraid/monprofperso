@@ -56,10 +56,11 @@ code { background: var(--green-soft); color: var(--green); padding: 1px 6px; bor
 .login-card h1 { font-size: 24px; margin-top: 8px; }
 .login-sub { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
 .login-card label { font-size: 13px; font-weight: 600; color: var(--ink-soft); margin-top: 6px; }
-.login-card input {
+#loginPhoneFields { display: grid; gap: 6px; }
+.login-card input, #loginPhoneCountry {
   border: 1.5px solid var(--border); border-radius: 12px; padding: 13px 14px; font-size: 15px; outline: none;
 }
-.login-card input:focus { border-color: var(--green); }
+.login-card input:focus, #loginPhoneCountry:focus { border-color: var(--green); }
 .login-card .btn { margin-top: 14px; }
 .login-err { color: var(--danger); font-size: 13px; font-weight: 600; }
 .login-hint { color: var(--faint); font-size: 12px; margin-top: 6px; }

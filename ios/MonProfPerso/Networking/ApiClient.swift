@@ -480,6 +480,13 @@ enum AuthResult {
     case challenge(OtpChallenge)
 }
 
+struct AuthPhoneCountry: Codable, Identifiable {
+    let code, name, callingCode: String
+
+    var id: String { code }
+    var label: String { "\(name) (\(callingCode))" }
+}
+
 struct OtpChannelsDTO: Codable {
     let demo: Bool
     let whatsapp: Bool
@@ -488,6 +495,7 @@ struct OtpChannelsDTO: Codable {
     let codeLength: Int
     let ttlMinutes: Int
     let consentVersion: String?
+    let phoneCountries: [AuthPhoneCountry]?
 }
 
 struct TeacherApplicationResultDTO: Codable {
@@ -588,14 +596,17 @@ struct ApiClient {
         return "+225 \(a) \(b) ** ** \(last)"
     }
 
+    func otpChannels() async throws -> OtpChannelsDTO { try await get("api/auth/otp-channels") }
+
     func refreshOtpChannels(router: Router) async {
-        if let c: OtpChannelsDTO = try? await get("api/auth/otp-channels") {
+        if let c = try? await otpChannels() {
             await MainActor.run {
                 router.otpDemo = c.demo
                 router.otpCodeLength = c.codeLength
                 router.otpTtlMinutes = c.ttlMinutes
                 router.otpWhatsappEnabled = c.whatsapp
                 router.otpEmailEnabled = c.email
+                if let countries = c.phoneCountries, !countries.isEmpty { router.authPhoneCountries = countries }
                 if c.defaultChannel == "email" || c.defaultChannel == "whatsapp" {
                     router.authOtpChannel = c.defaultChannel
                 }
@@ -604,7 +615,7 @@ struct ApiClient {
     }
 
     func currentConsentVersion() async throws -> String {
-        let channels: OtpChannelsDTO = try await get("api/auth/otp-channels")
+        let channels = try await otpChannels()
         guard let version = channels.consentVersion, !version.isEmpty else { throw ApiError.invalidResponse }
         return version
     }
@@ -627,17 +638,17 @@ struct ApiClient {
         return .challenge(OtpChallenge(challengeId: id, channel: channel, destination: destination, expiresInMinutes: expires))
     }
 
-    func login(phone: String, channel: String = "whatsapp", email: String? = nil) async throws -> AuthResult {
-        var body: [String: Any] = ["phone": phone, "channel": channel]
+    func login(phone: String, phoneCountry: String = "CI", channel: String = "whatsapp", email: String? = nil) async throws -> AuthResult {
+        var body: [String: Any] = ["phone": phone, "phoneCountry": phoneCountry, "channel": channel]
         if let email, !email.isEmpty { body["email"] = email }
         return try authResult(try await request("api/auth/login", method: "POST", json: body))
     }
 
-    func signup(fullName: String, phone: String, roleIndex: Int,
+    func signup(fullName: String, phone: String, phoneCountry: String = "CI", roleIndex: Int,
                 consent: Bool, parentalConsent: Bool, consentVersion: String, email: String? = nil) async throws -> AuthResult {
         guard consent, !consentVersion.isEmpty else { throw ApiError.legalConsent("consent_required", nil) }
         let role = Self.apiRoles[min(max(roleIndex, 0), 2)]
-        var body: [String: Any] = ["fullName": fullName, "phone": phone, "role": role,
+        var body: [String: Any] = ["fullName": fullName, "phone": phone, "phoneCountry": phoneCountry, "role": role,
                                   "channel": "whatsapp", "consent": consent, "parentalConsent": parentalConsent, "consentVersion": consentVersion]
         if let email, !email.isEmpty { body["email"] = email }
         return try authResult(try await request("api/auth/signup", method: "POST", json: body))
