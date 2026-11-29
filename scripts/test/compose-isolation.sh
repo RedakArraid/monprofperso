@@ -153,7 +153,7 @@ for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYST
     if (route === '/ready') {
       assert.deepEqual(JSON.parse(body),{status:'not_ready',service:'monprofperso-api',revision});
       assert.match(response.headers.get('cache-control') || '',/no-store/);
-      assert.equal(response.headers.get('x-frame-options'),'SAMEORIGIN');
+      assert.equal(response.headers.get('x-frame-options'),'DENY');
       assert.equal(response.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
     }
     if (route === '/health') assert.deepEqual(JSON.parse(body),{status:'ok',service:'monprofperso-api'});
