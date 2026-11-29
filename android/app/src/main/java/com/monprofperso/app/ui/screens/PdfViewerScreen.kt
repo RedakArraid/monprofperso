@@ -68,7 +68,7 @@ fun PdfViewerScreen(nav: NavActions) {
         }
     }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar(title, subtitle = "Aperçu du document", onBack = { nav.back() }, trailing = if (pages != null) {
             { Icon(Icons.Filled.Share, "Partager", tint = AkColors.InkSoft,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { share() }.padding(8.dp).size(20.dp)) }

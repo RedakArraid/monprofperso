@@ -82,7 +82,7 @@ fun AdminCatalogScreen(nav: NavActions) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("Gérer le catalogue", subtitle = "Espace administrateur", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 8.dp)) {
 
@@ -275,7 +275,7 @@ fun AdminResourcesScreen(nav: NavActions) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("Ressources pédagogiques", subtitle = "Espace administrateur", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 8.dp)) {
 
@@ -492,7 +492,7 @@ fun AdminSocialScreen(nav: NavActions) {
         }
     }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("Réseaux sociaux & contact", subtitle = "Espace administrateur", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 8.dp)) {
             Text(
@@ -555,7 +555,7 @@ fun AdminOtpScreen(nav: NavActions) {
     fun isOn(key: String) = values[key] == "true" || values[key] == "1"
     fun toggle(key: String) { values[key] = if (isOn(key)) "false" else "true" }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("OTP & messagerie", subtitle = "Espace administrateur", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 8.dp)) {
             Text(

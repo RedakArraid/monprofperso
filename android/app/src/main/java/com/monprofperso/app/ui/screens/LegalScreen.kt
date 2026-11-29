@@ -35,7 +35,7 @@ fun LegalScreen(nav: NavActions) {
     var docs by remember { mutableStateOf<List<LegalDocDto>?>(null) }
     LaunchedEffect(Unit) { docs = runCatching { Api.service.legalDocs() }.getOrNull() }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("Documents légaux", subtitle = "CGU, confidentialité & mentions", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 12.dp)) {
             if (docs == null) LoadingRow()
