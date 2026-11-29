@@ -1,6 +1,5 @@
 import { api, apiBase, ApiError } from "@/lib/api";
 import { redirectAfterLogin, useAuth, type User } from "@/lib/auth";
-import { normalizePhone } from "@/lib/utils";
 import { isOtpChallenge, type OtpChallenge } from "@/lib/flows";
 import { loginDestination } from "@/lib/operations";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,12 @@ import { Select } from "@/components/ui/select";
 import { useEffect, useState, type FormEvent } from "react";
 
 type Session = { session: true; user: User };
-type Channels = { demo: boolean; whatsapp: boolean; email: boolean; defaultChannel: "whatsapp" | "email"; consentVersion: string | null };
+type PhoneCountry = { code: string; name: string; callingCode: string };
+type Channels = {
+  demo: boolean; whatsapp: boolean; email: boolean; defaultChannel: "whatsapp" | "email";
+  consentVersion: string | null; phoneCountries?: PhoneCountry[];
+};
+const ivoryCoast: PhoneCountry = { code: "CI", name: "Côte d’Ivoire", callingCode: "+225" };
 
 function finishLogin(user: User) {
   const next = new URLSearchParams(window.location.hash.split("?")[1] || "").get("next");
@@ -28,11 +32,13 @@ export function LoginPage() {
     window.location.hash.includes("inscription") ? "signup" : "login",
   );
   const [phone, setPhone] = useState(user?.phone || "");
+  const [phoneCountry, setPhoneCountry] = useState(ivoryCoast.code);
   const [name, setName] = useState("");
   const [role, setRole] = useState("parent");
   const [consent, setConsent] = useState(false);
   const [parentalConsent, setParentalConsent] = useState(false);
   const [channels, setChannels] = useState<Channels | null>(null);
+  const phoneCountries = channels?.phoneCountries ?? [ivoryCoast];
   const [channel, setChannel] = useState<"whatsapp" | "email">("whatsapp");
   const [email, setEmail] = useState("");
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
@@ -102,12 +108,12 @@ export function LoginPage() {
         }
         acceptResponse(await api("/api/auth/signup", {
           method: "POST",
-          body: { fullName: name.trim(), phone: normalizePhone(phone), role, consent, parentalConsent, consentVersion: channels.consentVersion },
+          body: { fullName: name.trim(), phone: phone.trim(), phoneCountry, role, consent, parentalConsent, consentVersion: channels.consentVersion },
         }));
       } else {
         acceptResponse(await api("/api/auth/login", {
           method: "POST",
-          body: { phone: normalizePhone(phone), channel, email: channel === "email" ? email.trim() : undefined },
+          body: { phone: phone.trim(), phoneCountry, channel, email: channel === "email" ? email.trim() : undefined },
         }));
       }
     } catch (ex) {
@@ -193,8 +199,19 @@ export function LoginPage() {
                         </div>
                       </>
                     ) : null}
-                    <div className="space-y-1.5"><Label htmlFor="phone">Téléphone</Label>
-                      <Input id="phone" type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+2250700000000" />
+                    <div className="space-y-1.5">
+                      <Label htmlFor="phone-country">Pays du numéro</Label>
+                      <Select id="phone-country" value={phoneCountry} onChange={(e) => setPhoneCountry(e.target.value)} disabled={busy}>
+                        {phoneCountries.map(({ code, name, callingCode }) => (
+                          <option key={code} value={code}>{name} ({callingCode})</option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="phone">Téléphone</Label>
+                      <Input id="phone" type="tel" required autoComplete="tel" value={phone} maxLength={64} onChange={(e) => setPhone(e.target.value)}
+                        placeholder={phoneCountry === "CI" ? "07 00 00 00 00" : "Numéro de téléphone"} aria-describedby="phone-hint" />
+                      <p id="phone-hint" className="text-xs text-muted-foreground">Saisissez votre numéro national ou collez le numéro complet avec son indicatif.</p>
                     </div>
                     {phoneProof ? <p className="text-sm">Vérifiez votre numéro par WhatsApp pour demander un reversement vers ce numéro.</p> : null}
                     {tab === "login" && channels?.email && !phoneProof ? (

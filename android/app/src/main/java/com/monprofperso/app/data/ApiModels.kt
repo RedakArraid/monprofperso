@@ -353,6 +353,10 @@ data class AuthResponse(
 
 data class VerifyResponse(val token: String, val verified: Boolean, val user: UserDto? = null)
 
+data class AuthPhoneCountry(val code: String, val name: String, val callingCode: String) {
+    val label get() = "$name ($callingCode)"
+}
+
 data class OtpChannelsDto(
     val demo: Boolean,
     val whatsapp: Boolean,
@@ -361,6 +365,7 @@ data class OtpChannelsDto(
     val codeLength: Int,
     val ttlMinutes: Int,
     val consentVersion: String? = null,
+    val phoneCountries: List<AuthPhoneCountry>? = null,
 )
 
 data class RequestOtpResponse(

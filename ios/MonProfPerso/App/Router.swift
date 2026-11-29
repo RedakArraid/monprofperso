@@ -81,6 +81,8 @@ final class Router: ObservableObject {
 
     // MARK: Session OTP (inscription / connexion)
     @Published var authPhone = ""
+    @Published var authPhoneCountry = "CI"
+    @Published var authPhoneCountries = [AuthPhoneCountry(code: "CI", name: "Côte d’Ivoire", callingCode: "+225")]
     @Published var authEmail = ""
     @Published var authFullName = ""
     @Published var authOtpChannel = "whatsapp"
@@ -165,6 +167,7 @@ final class Router: ObservableObject {
         if let token = TokenStore.token { Task { await ApiClient.shared.revokeSession(token: token) } }
         TokenStore.clear()
         authRole = nil
+        authPhoneCountry = "CI"
         authPhone = ""; authEmail = ""; authFullName = ""; authChallengeId = nil
         selectedCourseId = nil; selectedTeacherId = nil; bkCourseId = nil
         bkTeacherName = ""; bkLocation = ""; bkPaid = false

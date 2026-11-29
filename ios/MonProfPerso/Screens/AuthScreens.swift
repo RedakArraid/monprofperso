@@ -92,7 +92,7 @@ struct SignupScreen: View {
     private var canSubmit: Bool {
         consentVersion != nil && consent && (!isStudent || parentalConsent)
             && !router.authFullName.trimmingCharacters(in: .whitespaces).isEmpty
-            && router.authPhone.filter(\.isNumber).count >= 10 && !sending
+            && router.authPhone.contains(where: \.isNumber) && !sending
     }
 
     var body: some View {
@@ -106,7 +106,7 @@ struct SignupScreen: View {
                         .font(AkFont.regular(13.5)).foregroundColor(Ak.muted)
                     authTextField("Nom & prénoms", text: $router.authFullName)
                         .textContentType(.name)
-                    PhoneField(value: $router.authPhone)
+                    AuthPhoneField().disabled(sending)
                     authTextField("Adresse e-mail (facultatif)", text: $router.authEmail)
                         .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Text("Un code WhatsApp vérifiera votre numéro de téléphone.")
@@ -134,7 +134,7 @@ struct SignupScreen: View {
                         do {
                             let result = try await ApiClient.shared.signup(
                                 fullName: router.authFullName.trimmingCharacters(in: .whitespaces),
-                                phone: ApiClient.normalizePhone(router.authPhone), roleIndex: router.role,
+                                phone: router.authPhone, phoneCountry: router.authPhoneCountry, roleIndex: router.role,
                                 consent: consent, parentalConsent: parentalConsent, consentVersion: version,
                                 email: router.authEmail.isEmpty ? nil : router.authEmail)
                             router.applyAuth(result)
@@ -177,7 +177,9 @@ struct SignupScreen: View {
 
     @MainActor private func loadConsentVersion() async {
         do {
-            let version = try await ApiClient.shared.currentConsentVersion()
+            let channels = try await ApiClient.shared.otpChannels()
+            if let countries = channels.phoneCountries, !countries.isEmpty { router.authPhoneCountries = countries }
+            guard let version = channels.consentVersion, !version.isEmpty else { throw ApiError.invalidResponse }
             if version != consentVersion { consent = false; parentalConsent = false }
             consentVersion = version
         } catch {
@@ -204,7 +206,7 @@ struct LoginScreen: View {
                     Text("Content de vous revoir").font(AkFont.schibstedExtra(24)).foregroundColor(Ak.ink)
                     Text("Recevez un code de connexion sur votre téléphone.")
                         .font(AkFont.regular(13.5)).foregroundColor(Ak.muted)
-                    PhoneField(value: $router.authPhone)
+                    AuthPhoneField().disabled(sending)
                     if router.otpEmailEnabled {
                         Picker("Recevoir le code par", selection: $channel) {
                             Text("WhatsApp").tag("whatsapp")
@@ -217,8 +219,8 @@ struct LoginScreen: View {
                     }
                     if let error { authError(error) }
                     PrimaryButton(label: sending ? "Envoi…" : "Recevoir mon code", color: Ak.green, trailingSystemIcon: nil) {
-                        login(phone: ApiClient.normalizePhone(router.authPhone))
-                    }.disabled(sending || router.authPhone.filter(\.isNumber).count < 10)
+                        login(phone: router.authPhone)
+                    }.disabled(sending || !router.authPhone.contains(where: \.isNumber))
                     #if DEBUG
                     if router.otpDemo {
                         Button("Compte administrateur de démonstration") { login(phone: ApiConfig.adminPhone) }
@@ -242,10 +244,52 @@ struct LoginScreen: View {
         Task { @MainActor in
             defer { sending = false }
             do {
-                let result = try await ApiClient.shared.login(phone: phone, channel: channel,
+                let result = try await ApiClient.shared.login(phone: phone, phoneCountry: router.authPhoneCountry, channel: channel,
                     email: channel == "email" ? router.authEmail : nil)
                 router.applyAuth(result)
             } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct AuthPhoneField: View {
+    @EnvironmentObject private var router: Router
+    @State private var choosingCountry = false
+    @State private var query = ""
+
+    var body: some View {
+        let countries = router.authPhoneCountries
+        let selected = countries.first { $0.code == router.authPhoneCountry } ?? countries[0]
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                query = ""
+                choosingCountry = true
+            } label: {
+                HStack {
+                    Text(selected.label)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                }.padding(12).background(Ak.cardField).clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .accessibilityLabel("Pays du numéro")
+            .accessibilityValue(selected.label)
+
+            authTextField(selected.code == "CI" ? "07 00 00 00 00" : "Numéro de téléphone", text: $router.authPhone)
+                .keyboardType(.phonePad)
+                .textContentType(.telephoneNumber)
+                .accessibilityLabel("Numéro de téléphone")
+        }
+        .sheet(isPresented: $choosingCountry) {
+            NavigationStack {
+                List(countries.filter { query.isEmpty || $0.label.localizedStandardContains(query) }) { country in
+                    Button(country.label) {
+                        router.authPhoneCountry = country.code
+                        choosingCountry = false
+                    }
+                }.navigationTitle("Pays du numéro")
+                    .searchable(text: $query, prompt: "Pays ou indicatif")
+                    .toolbar { Button("Fermer") { choosingCountry = false } }
+            }
         }
     }
 }

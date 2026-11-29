@@ -96,3 +96,15 @@ test('normalisation ivoirienne sans zéro supplémentaire', () => {
   assert.equal(auth.normalizeAuthPhone('2250758421903'), '+2250758421903');
   assert.equal(auth.normalizeAuthPhone('+2250758421903'), '+2250758421903');
 });
+
+
+test('numéros de connexion : formats nationaux, numéros internationaux et anciens clients', () => {
+  const { readAuthPhone } = require('../dist/authPhones.js');
+  assert.equal(readAuthPhone({ phone: '07 58 42 19 03', phoneCountry: 'CI' }), '+2250758421903');
+  assert.equal(readAuthPhone({ phone: '2250758421903', phoneCountry: 'CI' }), '+2250758421903');
+  assert.equal(readAuthPhone({ phone: '612 34 56 78', phoneCountry: 'ES' }), '+34612345678');
+  assert.equal(readAuthPhone({ phone: '+33 (0)6 12 34 56 78', phoneCountry: 'CI' }), '+33612345678');
+  assert.equal(readAuthPhone({ phone: '+33612345678' }), '+33612345678');
+  assert.equal(readAuthPhone({ phone: '0758421903' }), '+2250758421903');
+  assert.throws(() => readAuthPhone({ phone: 'Appelez le +33 6 12 34 56 78', phoneCountry: 'FR' }), { field: 'phone' });
+});

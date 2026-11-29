@@ -28,6 +28,8 @@ object AppState {
 
     // --- Session OTP (inscription / connexion) ---
     var authPhone by mutableStateOf("")
+    var authPhoneCountry by mutableStateOf("CI")
+    var authPhoneCountries by mutableStateOf(listOf(AuthPhoneCountry("CI", "Côte d’Ivoire", "+225")))
     var authEmail by mutableStateOf("")
     var authFullName by mutableStateOf("")
     var authOtpChannel by mutableStateOf("whatsapp")
