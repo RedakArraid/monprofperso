@@ -1,7 +1,8 @@
 package com.monprofperso.app.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -20,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,7 +45,9 @@ fun AkScreen(
             .fillMaxSize()
             .background(background)
             .then(if (applyTopInset) Modifier.statusBarsPadding() else Modifier)
-            .then(if (applyBottomInset) Modifier.navigationBarsPadding() else Modifier),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .then(if (applyBottomInset) Modifier.navigationBarsPadding() else Modifier)
+            .imePadding(),
         content = content,
     )
 }
@@ -61,15 +66,17 @@ fun BottomNav(current: NavTab, onSelect: (NavTab) -> Unit = {}) {
         modifier = Modifier
             .fillMaxWidth()
             .background(AkColors.White)
-            .padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .selectableGroup(),
     ) {
         NavTab.values().filter { it != NavTab.Progres || com.monprofperso.app.data.AppState.featureEnabled("progress") }.forEach { tab ->
             val active = tab == current
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.clickable { onSelect(tab) },
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) }),
             ) {
                 Icon(
                     tab.icon, null,
@@ -81,6 +88,7 @@ fun BottomNav(current: NavTab, onSelect: (NavTab) -> Unit = {}) {
                     fontFamily = Hanken,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                     fontSize = 10.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (active) AkColors.Green else AkColors.Faint,
                 )
             }
@@ -102,19 +110,21 @@ fun TeacherBottomNav(current: TeacherTab, onSelect: (TeacherTab) -> Unit = {}) {
         modifier = Modifier
             .fillMaxWidth()
             .background(AkColors.White)
-            .padding(start = 26.dp, end = 26.dp, top = 12.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .selectableGroup(),
     ) {
         TeacherTab.values().forEach { tab ->
             val active = tab == current
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.clickable { onSelect(tab) },
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) }),
             ) {
                 Icon(tab.icon, null, tint = if (active) AkColors.Green else AkColors.Faint, modifier = Modifier.size(22.dp))
                 Text(tab.label, fontFamily = Hanken, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                    fontSize = 10.sp, color = if (active) AkColors.Green else AkColors.Faint)
+                    fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (active) AkColors.Green else AkColors.Faint)
             }
         }
     }

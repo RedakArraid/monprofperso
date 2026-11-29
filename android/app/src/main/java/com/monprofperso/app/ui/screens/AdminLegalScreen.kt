@@ -72,7 +72,7 @@ fun AdminLegalScreen(nav: NavActions) {
         }
     }
 
-    AkScreen(applyBottomInset = false) {
+    AkScreen {
         TopBar("Documents légaux", subtitle = "Espace administrateur", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 8.dp)) {
             Text("Téléversez le PDF de chaque document pour le mettre à jour. Les utilisateurs y accèdent depuis « Mon compte ».",
