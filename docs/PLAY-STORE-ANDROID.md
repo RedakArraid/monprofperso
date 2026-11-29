@@ -4,7 +4,7 @@ Guide **prêt à copier-coller** pour la Play Console.
 Remplis les champs marqués **⟨…⟩** après immatriculation CEPICI / validation juridique.
 
 L’application Android utilise `com.monprofperso.app`. Le site distribue l’APK
-universel à l’adresse `https://www.monprofperso.com/telechargement`.
+signé à l’adresse `https://www.monprofperso.com/telechargement`.
 
 ---
 
@@ -58,21 +58,25 @@ https://api.monprofperso.com/
 
 ### APK distribué par le site
 
-Après traitement de l’AAB, récupérer l’APK universel signé par Play App Signing
-dans l’explorateur d’app bundles de Google Play. Pour conserver la compatibilité
-des mises à jour, utiliser cette signature sur les deux canaux.
+Compiler l’APK Release avec `./gradlew assembleRelease` depuis `android/`.
+Utiliser le certificat de la clé de distribution de Mon Prof Perso pour valider
+l’APK avant de le mettre en ligne.
 
 ```bash
 cd backend/api
 npm run build
-# Renseigner R2_* et PLAY_SIGNING_SHA256 dans l’environnement.
+# Renseigner R2_* et ANDROID_RELEASE_SIGNING_SHA256 dans l’environnement.
 # apksigner et aapt proviennent des Android SDK Build Tools.
-node dist/publishAndroid.js /chemin/vers/mon-prof-perso-universel.apk
+node dist/publishAndroid.js /chemin/vers/app-release.apk
 ```
 
 Le script vérifie le package, le certificat et le SHA-256 après écriture dans
 R2. La page `/telechargement` affiche la version active et sa somme SHA-256.
-Activer `ANDROID_PLAY_PUBLISHED=true` quand la fiche Google Play est publique.
+
+Lors de la première configuration de Play App Signing, fournir la clé de
+signature utilisée pour les APK du site afin que les utilisateurs puissent
+installer les mises à jour depuis les deux canaux. Activer
+`ANDROID_PLAY_PUBLISHED=true` quand la fiche Google Play est publique.
 
 ---
 
