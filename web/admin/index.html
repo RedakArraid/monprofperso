@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800;900&family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/admin.css?v=20261129-phone-country" />
+  <link rel="stylesheet" href="css/admin.css?v=20261129-compact-phone" />
 </head>
 <body>
 
@@ -20,10 +20,15 @@
       <h1>Espace administrateur</h1>
       <p class="login-sub">Connectez-vous pour gérer la plateforme Mon Prof Perso.</p>
       <div id="loginPhoneFields">
-        <label for="loginPhoneCountry">Pays du numéro</label>
-        <select id="loginPhoneCountry"><option value="CI">Côte d’Ivoire (+225)</option></select>
         <label for="phone">Numéro administrateur</label>
-        <input id="phone" type="tel" inputmode="tel" placeholder="Numéro de téléphone" autocomplete="username" maxlength="64" required />
+        <div class="login-phone-input">
+          <div class="login-phone-prefix">
+            <span id="loginPhonePrefix" aria-hidden="true">🇨🇮 +225</span>
+            <span aria-hidden="true">⌄</span>
+            <select id="loginPhoneCountry" aria-label="Indicatif du téléphone"><option value="CI" data-dial="+225">Côte d’Ivoire (+225)</option></select>
+          </div>
+          <input id="phone" type="tel" inputmode="tel" placeholder="07 00 00 00 00" autocomplete="username" maxlength="64" required />
+        </div>
       </div>
       <div id="loginChannelFields">
         <label for="loginChannel">Recevoir le code</label>
@@ -92,6 +97,6 @@
 
   <script src="js/operations.js?v=20261024-production"></script>
   <script src="js/otp.js?v=20261129-otp-endpoints"></script>
-  <script src="js/admin.js?v=20261129-phone-country"></script>
+  <script src="js/admin.js?v=20261129-compact-phone"></script>
 </body>
 </html>

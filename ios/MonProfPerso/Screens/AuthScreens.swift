@@ -85,6 +85,7 @@ struct SignupScreen: View {
     @EnvironmentObject var router: Router
     @State private var consent = false
     @State private var consentVersion: String?
+    @State private var documentsUnpublished = false
     @State private var parentalConsent = false
     @State private var sending = false
     @State private var error: String?
@@ -116,40 +117,23 @@ struct SignupScreen: View {
                         Spacer()
                         Button("Modifier") { router.back() }.font(AkFont.bold(12)).foregroundColor(Ak.green)
                     }.padding(14).background(Ak.greenSoft).clipShape(RoundedRectangle(cornerRadius: 12))
-                    consentCheckboxLinked
-                    if consentVersion == nil { Button("Recharger les conditions") { Task { await loadConsentVersion() } }.disabled(sending) }
-                    if isStudent {
-                        Toggle("Je confirme avoir le consentement d'un parent ou tuteur légal.", isOn: $parentalConsent)
-                            .font(AkFont.regular(12.5)).tint(Ak.green)
-                    }
-                    if let error { authError(error) }
-                }.padding(.horizontal, 24).padding(.top, 8)
-            }
-            VStack(spacing: 13) {
-                PrimaryButton(label: sending ? "Envoi…" : "Créer mon compte", color: canSubmit ? Ak.green : Ak.border) {
-                    guard canSubmit, let version = consentVersion else { return }
-                    sending = true; error = nil
-                    Task { @MainActor in
-                        defer { sending = false }
-                        do {
-                            let result = try await ApiClient.shared.signup(
-                                fullName: router.authFullName.trimmingCharacters(in: .whitespaces),
-                                phone: router.authPhone, phoneCountry: router.authPhoneCountry, roleIndex: router.role,
-                                consent: consent, parentalConsent: parentalConsent, consentVersion: version,
-                                email: router.authEmail.isEmpty ? nil : router.authEmail)
-                            router.applyAuth(result)
-                        } catch {
-                            self.error = error.localizedDescription
-                            if (error as? ApiError)?.consentCode == "consent_version_changed" {
-                                consent = false; parentalConsent = false; consentVersion = nil
-                                await loadConsentVersion()
-                            }
+                    if documentsUnpublished {
+                        Text("Les inscriptions ouvriront après la publication des documents contractuels.")
+                            .font(AkFont.regular(13)).foregroundColor(Ak.muted)
+                    } else if consentVersion == nil {
+                        Button("Recharger les conditions") { Task { await loadConsentVersion() } }.disabled(sending)
+                    } else {
+                        consentCheckboxLinked
+                        if isStudent {
+                            Toggle("Je confirme avoir le consentement d'un parent ou tuteur légal.", isOn: $parentalConsent)
+                                .font(AkFont.regular(12.5)).tint(Ak.green)
                         }
                     }
-                }.disabled(!canSubmit)
-                Button("Déjà un compte ? Se connecter") { router.go(.login) }
-                    .font(AkFont.bold(13)).foregroundColor(Ak.green)
-            }.padding(.horizontal, 24).padding(.vertical, 12)
+                    if let error { authError(error) }
+                    signupActions
+                }.padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
         }
         .task { await loadConsentVersion() }
         .environment(\.openURL, OpenURLAction { url in
@@ -160,6 +144,37 @@ struct SignupScreen: View {
             }
             return .systemAction
         })
+    }
+
+    private var signupActions: some View {
+        VStack(spacing: 13) {
+            PrimaryButton(label: sending ? "Envoi…" : "Créer mon compte", color: canSubmit ? Ak.green : Ak.border) {
+                guard canSubmit, let version = consentVersion else { return }
+                sending = true; error = nil
+                Task { @MainActor in
+                    defer { sending = false }
+                    do {
+                        let result = try await ApiClient.shared.signup(
+                            fullName: router.authFullName.trimmingCharacters(in: .whitespaces),
+                            phone: router.authPhone, phoneCountry: router.authPhoneCountry, roleIndex: router.role,
+                            consent: consent, parentalConsent: parentalConsent, consentVersion: version,
+                            email: router.authEmail.isEmpty ? nil : router.authEmail)
+                        router.applyAuth(result)
+                    } catch {
+                        self.error = error.localizedDescription
+                        if (error as? ApiError)?.consentCode == "consent_version_changed" {
+                            consent = false; parentalConsent = false; consentVersion = nil
+                            await loadConsentVersion()
+                            if consentVersion != nil {
+                                self.error = "Les documents ont changé. Relisez-les puis acceptez-les pour continuer."
+                            }
+                        }
+                    }
+                }
+            }.disabled(!canSubmit)
+            Button("Déjà un compte ? Se connecter") { router.go(.login) }
+                .font(AkFont.bold(13)).foregroundColor(Ak.green)
+        }
     }
 
     private var consentCheckboxLinked: some View {
@@ -179,12 +194,15 @@ struct SignupScreen: View {
         do {
             let channels = try await ApiClient.shared.otpChannels()
             if let countries = channels.phoneCountries, !countries.isEmpty { router.authPhoneCountries = countries }
-            guard let version = channels.consentVersion, !version.isEmpty else { throw ApiError.invalidResponse }
+            let version = channels.consentVersion.flatMap { $0.isEmpty ? nil : $0 }
             if version != consentVersion { consent = false; parentalConsent = false }
             consentVersion = version
+            documentsUnpublished = version == nil
+            error = nil
         } catch {
-            consent = false; consentVersion = nil
-            self.error = "Impossible de charger les conditions actuelles. Réessayez avant de créer le compte."
+            consent = false; parentalConsent = false; consentVersion = nil
+            documentsUnpublished = false
+            self.error = "Les conditions sont temporairement inaccessibles. Réessayez."
         }
     }
 }
@@ -229,6 +247,7 @@ struct LoginScreen: View {
                     #endif
                 }.padding(.horizontal, 26).padding(.top, 30)
             }
+            .scrollDismissesKeyboard(.interactively)
             Button("Nouveau sur Mon Prof Perso ? Créer un compte") { router.go(.signup) }
                 .font(AkFont.bold(13)).foregroundColor(Ak.green).padding(.bottom, 20)
         }
@@ -260,40 +279,56 @@ private struct AuthPhoneField: View {
     var body: some View {
         let countries = router.authPhoneCountries
         let selected = countries.first { $0.code == router.authPhoneCountry } ?? countries[0]
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                query = ""
-                choosingCountry = true
-            } label: {
-                HStack {
-                    Text(selected.label)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                }.padding(12).background(Ak.cardField).clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            .accessibilityLabel("Pays du numéro")
-            .accessibilityValue(selected.label)
-            .accessibilityIdentifier("auth-phone-country")
-
+        let phone = router.authPhone.trimmingCharacters(in: .whitespaces)
+        let explicitCode = phone.hasPrefix("+") || phone.hasPrefix("00")
+        VStack(alignment: .leading, spacing: 6) {
             Text("Numéro de téléphone").font(AkFont.semibold(12)).foregroundColor(Ak.muted)
                 .accessibilityHidden(true)
-            TextField(selected.code == "CI" ? "07 00 00 00 00" : "Avec ou sans indicatif", text: $router.authPhone)
-                .keyboardType(.phonePad)
-                .textContentType(.telephoneNumber)
-                .font(AkFont.regular(14.5)).foregroundColor(Ak.ink)
-                .padding(14).background(.white).clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ak.border, lineWidth: 1))
-                .accessibilityLabel("Numéro de téléphone")
-                .accessibilityIdentifier("auth-phone-number")
+            HStack(spacing: 10) {
+                Button {
+                    query = ""
+                    choosingCountry = true
+                } label: {
+                    HStack(spacing: 5) {
+                        if explicitCode {
+                            Image(systemName: "globe").font(.system(size: 16))
+                        } else {
+                            Text(selected.flag).font(.system(size: 16))
+                            Text(selected.callingCode).font(AkFont.bold(13))
+                        }
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundColor(Ak.ink)
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 9)
+                    .background(Ak.cardField).clipShape(RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Indicatif du téléphone")
+                .accessibilityValue(selected.label)
+                .accessibilityIdentifier("auth-phone-country")
+
+                TextField(selected.code == "CI" ? "07 00 00 00 00" : "Numéro local", text: $router.authPhone)
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                    .font(AkFont.medium(14.5)).foregroundColor(Ak.ink)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Numéro de téléphone")
+                    .accessibilityIdentifier("auth-phone-number")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(.white)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ak.border, lineWidth: 1).allowsHitTesting(false))
         }
         .sheet(isPresented: $choosingCountry) {
             NavigationStack {
                 List(countries.filter { query.isEmpty || $0.label.localizedStandardContains(query) }) { country in
-                    Button(country.label) {
+                    Button("\(country.flag) \(country.label)") {
                         router.authPhoneCountry = country.code
                         choosingCountry = false
                     }.accessibilityIdentifier("auth-country-\(country.code)")
-                }.navigationTitle("Pays du numéro")
+                }.navigationTitle("Indicatif du téléphone")
                     .searchable(text: $query, prompt: "Pays ou indicatif")
                     .toolbar { Button("Fermer") { choosingCountry = false } }
             }

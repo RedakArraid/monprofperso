@@ -205,7 +205,7 @@ private fun com.monprofperso.app.data.TeacherDto.toCard(): Teacher = Teacher(
 @Composable
 fun SearchResultsScreen(nav: NavActions, vm: com.monprofperso.app.data.TeachersViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    AkScreen(applyTopInset = false, applyBottomInset = false) {
+    AkScreen(applyTopInset = false) {
         // header (white)
         Column(Modifier.fillMaxWidth().background(AkColors.White).statusBarsPaddingCompat().padding(horizontal = 22.dp).padding(top = 10.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,7 +384,7 @@ fun TeacherProfileScreen(nav: NavActions, vm: com.monprofperso.app.data.TeacherP
     }
     val levels = t.levels.orEmpty()
     val review = t.reviews?.firstOrNull()
-    AkScreen(applyTopInset = false, applyBottomInset = false) {
+    AkScreen(applyTopInset = false) {
         // header banner green
         Column(Modifier.fillMaxWidth().background(AkColors.Green).statusBarsPaddingCompat().padding(horizontal = 22.dp).padding(top = 6.dp, bottom = 22.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -14,7 +14,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
@@ -38,6 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -55,6 +58,7 @@ import com.monprofperso.app.ui.components.*
 import com.monprofperso.app.ui.theme.AkColors
 import com.monprofperso.app.ui.theme.Hanken
 import com.monprofperso.app.ui.theme.Schibsted
+import java.text.Normalizer
 
 /* ====================================================================== *
  * ÉCRAN 1, BIENVENUE & CHOIX DU RÔLE
@@ -174,16 +178,20 @@ fun SignupScreen(nav: NavActions) {
     var fullName by remember { mutableStateOf(AppState.authFullName) }
     var consent by remember { mutableStateOf(false) }
     var consentVersion by remember { mutableStateOf<String?>(null) }
+    var documentsUnpublished by remember { mutableStateOf(false) }
     var parentalConsent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val isStudent = role == 1
     val canSubmit = !busy && !consentVersion.isNullOrBlank() && consent && (!isStudent || parentalConsent) && fullName.trim().length >= 2 && phone.any { it.isDigit() }
 
     suspend fun loadConsentVersion() {
-        val version = Auth.refreshOtpChannels()?.consentVersion?.takeIf { it.isNotBlank() }
+        val channels = Auth.refreshOtpChannels()
+        val version = channels?.consentVersion?.takeIf { it.isNotBlank() }
         if (version != consentVersion) { consent = false; parentalConsent = false }
         consentVersion = version
-        if (version == null) AppState.authError = "Impossible de charger les conditions actuelles. Réessayez avant de créer le compte."
+        documentsUnpublished = channels != null && version == null
+        if (channels == null) AppState.authError = "Les conditions sont temporairement inaccessibles. Réessayez."
+        else if (AppState.authErrorCode != "consent_version_changed") AppState.authError = null
     }
     LaunchedEffect(Unit) { AppState.authError = null; loadConsentVersion() }
     fun openLegal(slug: String, title: String) {
@@ -201,9 +209,7 @@ fun SignupScreen(nav: NavActions) {
             Spacer(Modifier.height(14.dp))
             AuthPhoneField(value = phone, onValueChange = { phone = it }, enabled = !busy)
             Spacer(Modifier.height(14.dp))
-            EmailField(value = email, onValueChange = { email = it })
-            Text("E-mail facultatif. Il ne permettra pas de se connecter avant sa vérification.",
-                fontFamily = Hanken, fontSize = 12.sp, color = AkColors.Muted)
+            EmailField(value = email, onValueChange = { email = it }, label = "Adresse e-mail (facultatif)")
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Je m'inscris en tant que", fontFamily = Hanken, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AkColors.Muted)
@@ -218,20 +224,25 @@ fun SignupScreen(nav: NavActions) {
                 Text(com.monprofperso.app.data.roleLabels[role], fontFamily = Hanken, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AkColors.Ink)
             }
             Spacer(Modifier.height(16.dp))
-            if (consentVersion == null) androidx.compose.material3.TextButton(onClick = { scope.launch { loadConsentVersion() } }) { Text("Recharger les conditions") }
-            ConsentCheckboxLinked(checked = consent, onToggle = { if (consentVersion != null && !busy) consent = !consent },
-                onOpenCgu = { openLegal("cgu", "Conditions d'utilisation") },
-                onOpenPrivacy = { openLegal("confidentialite", "Politique de confidentialité") })
-            if (isStudent) {
-                Spacer(Modifier.height(12.dp))
-                ConsentCheckbox(checked = parentalConsent, onToggle = { parentalConsent = !parentalConsent },
-                    "Je confirme avoir le consentement d'un parent ou tuteur légal (élève mineur).")
+            when {
+                documentsUnpublished -> Text("Les inscriptions ouvriront après la publication des documents contractuels.",
+                    fontFamily = Hanken, color = AkColors.Muted)
+                consentVersion == null -> TextButton(onClick = { scope.launch { loadConsentVersion() } }) { Text("Recharger les conditions") }
+                else -> {
+                    ConsentCheckboxLinked(checked = consent, onToggle = { if (!busy) consent = !consent },
+                        onOpenCgu = { openLegal("cgu", "Conditions d'utilisation") },
+                        onOpenPrivacy = { openLegal("confidentialite", "Politique de confidentialité") })
+                    if (isStudent) {
+                        Spacer(Modifier.height(12.dp))
+                        ConsentCheckbox(checked = parentalConsent, onToggle = { parentalConsent = !parentalConsent },
+                            "Je confirme avoir le consentement d'un parent ou tuteur légal (élève mineur).")
+                    }
+                }
             }
             AppState.authError?.let { Text(it, color = AkColors.Orange, modifier = Modifier.padding(top = 12.dp)) }
-        }
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp, top = 12.dp)) {
+            Spacer(Modifier.height(16.dp))
             PrimaryButton(if (busy) "Vérification…" else "Créer mon compte", Modifier.fillMaxWidth(),
-                color = if (canSubmit) AkColors.Green else AkColors.Border, onClick = {
+                color = if (canSubmit) AkColors.Green else AkColors.Border, enabled = canSubmit, onClick = {
                     if (!canSubmit) return@PrimaryButton
                     busy = true
                     scope.launch {
@@ -282,36 +293,52 @@ private fun AuthPhoneField(value: String, onValueChange: (String) -> Unit, enabl
     var search by remember { mutableStateOf("") }
     val countries = AppState.authPhoneCountries
     val selected = countries.firstOrNull { it.code == AppState.authPhoneCountry } ?: countries.first()
+    val explicitCode = value.trimStart().let { it.startsWith("+") || it.startsWith("00") }
+    val focus = LocalFocusManager.current
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(enabled = enabled, onClick = { search = ""; choosingCountry = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Pays du numéro · ${selected.label}")
+    PhoneInputRow(
+        value = value,
+        onValueChange = { onValueChange(it.take(64)) },
+        enabled = enabled,
+        placeholder = if (selected.code == "CI") "07 00 00 00 00" else "Numéro local",
+    ) {
+        Row(
+            Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(9.dp)).background(AkColors.CardField)
+                .clickable(enabled = enabled, role = Role.Button) {
+                    focus.clearFocus()
+                    search = ""
+                    choosingCountry = true
+                }
+                .semantics { contentDescription = "Indicatif du téléphone, ${selected.label}" }
+                .padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (explicitCode) {
+                Icon(Icons.Filled.Language, null, tint = AkColors.Ink, modifier = Modifier.size(17.dp))
+            } else {
+                Text(selected.flag, fontSize = 16.sp)
+                Text(selected.callingCode, fontFamily = Hanken, fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp, color = AkColors.Ink)
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, null, tint = AkColors.Ink, modifier = Modifier.size(16.dp))
         }
-        OutlinedTextField(
-            value = value,
-            onValueChange = { onValueChange(it.take(64)) },
-            label = { Text("Numéro de téléphone") },
-            placeholder = { Text(if (selected.code == "CI") "07 00 00 00 00" else "Avec ou sans indicatif") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            singleLine = true,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
     if (choosingCountry) {
         AlertDialog(
             onDismissRequest = { choosingCountry = false },
-            title = { Text("Pays du numéro") },
+            title = { Text("Indicatif du téléphone") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = search, onValueChange = { search = it }, singleLine = true,
-                        label = { Text("Rechercher un pays ou un indicatif") })
+                        label = { Text("Pays ou indicatif") })
+                    val query = phoneCountrySearch(search.trim())
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(countries.filter { it.label.contains(search.trim(), ignoreCase = true) }, key = { it.code }) { country ->
+                        items(countries.filter { phoneCountrySearch(it.label).contains(query) }, key = { it.code }) { country ->
                             TextButton(onClick = {
                                 AppState.authPhoneCountry = country.code
                                 choosingCountry = false
-                            }, modifier = Modifier.fillMaxWidth()) { Text(country.label) }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("${country.flag} ${country.label}") }
                         }
                     }
                 }
@@ -321,51 +348,68 @@ private fun AuthPhoneField(value: String, onValueChange: (String) -> Unit, enabl
     }
 }
 
+private fun phoneCountrySearch(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD).filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }.lowercase()
+
 @Composable
-fun PhoneField(
-    value: String = "",
-    onValueChange: (String) -> Unit = {},
+fun PhoneField(value: String = "", onValueChange: (String) -> Unit = {}) {
+    PhoneInputRow(value.removePrefix("+225"), { input ->
+        val digits = input.filter { it.isDigit() }
+        onValueChange((if (digits.length > 10 && digits.startsWith("225")) digits.drop(3) else digits).take(10))
+    }) {
+        Row(
+            Modifier.clip(RoundedCornerShape(9.dp)).background(AkColors.CardField).padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(Modifier.size(width = 18.dp, height = 12.dp).clip(RoundedCornerShape(2.dp))) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF2761A)))
+                Box(Modifier.weight(1f).fillMaxHeight().background(AkColors.White))
+                Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF0E9F6E)))
+            }
+            Text("+225", fontFamily = Hanken, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AkColors.Ink)
+        }
+    }
+}
+
+@Composable
+private fun PhoneInputRow(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean = true,
+    placeholder: String = "",
+    prefix: @Composable () -> Unit,
 ) {
     Column {
         Text("Numéro de téléphone", fontFamily = Hanken, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AkColors.Muted)
         Spacer(Modifier.height(6.dp))
         Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(AkColors.White)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AkColors.White)
                 .border(1.dp, AkColors.Border, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                Modifier.clip(RoundedCornerShape(9.dp)).background(AkColors.CardField).padding(horizontal = 9.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(Modifier.size(width = 18.dp, height = 12.dp).clip(RoundedCornerShape(2.dp))) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF2761A)))
-                    Box(Modifier.weight(1f).fillMaxHeight().background(AkColors.White))
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF0E9F6E)))
-                }
-                Text("+225", fontFamily = Hanken, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AkColors.Ink)
-            }
-            Spacer(Modifier.width(10.dp))
+            prefix()
             BasicTextField(
-                value = value.removePrefix("+225"),
-                onValueChange = { onValueChange(it.filter { c -> c.isDigit() }.let { digits -> if (digits.length > 10 && digits.startsWith("225")) digits.drop(3) else digits }.take(10)) },
+                value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
                 textStyle = TextStyle(fontFamily = Hanken, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = AkColors.Ink),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Numéro de téléphone" },
+                decorationBox = { textField ->
+                    Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = AkColors.Faint, fontSize = 14.sp)
+                        textField()
+                    }
+                },
             )
         }
     }
 }
 
 @Composable
-private fun EmailField(value: String, onValueChange: (String) -> Unit) {
+private fun EmailField(value: String, onValueChange: (String) -> Unit, label: String = "Adresse e-mail") {
     Column {
-        Text("Adresse e-mail", fontFamily = Hanken, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AkColors.Muted)
+        Text(label, fontFamily = Hanken, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AkColors.Muted)
         Spacer(Modifier.height(6.dp))
         BasicTextField(
             value = value,

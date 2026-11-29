@@ -355,6 +355,7 @@ data class VerifyResponse(val token: String, val verified: Boolean, val user: Us
 
 data class AuthPhoneCountryDto(val code: String, val name: String, val callingCode: String) {
     val label get() = "$name ($callingCode)"
+    val flag get() = code.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
 }
 
 data class OtpChannelsDto(
