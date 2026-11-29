@@ -1,8 +1,9 @@
 import type { Router, Request, Response, NextFunction } from "express";
 import { pool } from "./db";
-import { AuthError, isDemoMode, normalizeAuthPhone, signJwt, usesWebSession, isAllowedWebOrigin,
+import { AuthError, isDemoMode, signJwt, usesWebSession, isAllowedWebOrigin,
   SESSION_COOKIE, sessionCookieOptions, requestToken, revokeSession } from "./auth";
-import { ValidationError, optionalEmail, optionalEnum, optionalPhone, optionalString, requiredString } from "./validate";
+import { ValidationError, optionalEmail, optionalEnum, optionalString, requiredString } from "./validate";
+import { authPhoneCountries, readAuthPhone } from "./authPhones";
 import { validateConsentVersion } from "./consent";
 import {
   beginLoginChallenge, beginSignupChallenge, getOtpChannels, resendChallenge, verifyChallenge,
@@ -31,12 +32,6 @@ const wrap = (handler: (req: Request, res: Response) => Promise<void>) =>
     });
   };
 
-function phoneFrom(body: any): string {
-  const phone = optionalPhone(body);
-  if (!phone) throw new ValidationError("phone", "téléphone requis");
-  return normalizeAuthPhone(phone);
-}
-
 function clientIp(req: Request): string {
   // req.ip n'utilise Forwarded/X-Forwarded-For que lorsque le serveur configure un proxy de confiance.
   return req.ip || req.socket.remoteAddress || "unknown";
@@ -62,11 +57,11 @@ export function registerAuthRoutes(api: Router): void {
   api.get("/auth/login", (_req, res) => res.redirect(302, "/connexion.html"));
 
   api.get("/auth/otp-channels", wrap(async (_req, res) => {
-    res.json(await getOtpChannels());
+    res.json({ ...await getOtpChannels(), phoneCountries: authPhoneCountries });
   }));
 
   api.post("/auth/login", wrap(async (req, res) => {
-    const phone = phoneFrom(req.body);
+    const phone = readAuthPhone(req.body);
     if (isDemoMode()) { session(req, res, await demoLogin(phone)); return; }
     const channel = optionalEnum(req.body, "channel", CHANNELS) as OtpChannel | undefined;
     const challenge = await beginLoginChallenge({ phone, channel, email: optionalEmail(req.body), ip: clientIp(req) });
@@ -76,7 +71,7 @@ export function registerAuthRoutes(api: Router): void {
   api.post("/auth/signup", wrap(async (req, res) => {
     const b = req.body ?? {};
     const fullName = requiredString(b, "fullName", { max: 120 });
-    const phone = phoneFrom(b);
+    const phone = readAuthPhone(b);
     const role = (optionalEnum(b, "role", ROLES) ?? "parent") as Registration["role"];
     const consent = b.consent === true || b.consent === "true";
     const parentalConsent = b.parentalConsent === true || b.parentalConsent === "true";
@@ -106,7 +101,7 @@ export function registerAuthRoutes(api: Router): void {
       res.status(202).json(await resendChallenge(challengeId, clientIp(req)));
       return;
     }
-    const phone = phoneFrom(req.body);
+    const phone = readAuthPhone(req.body);
     const channel = optionalEnum(req.body, "channel", CHANNELS) as OtpChannel | undefined;
     const email = optionalEmail(req.body);
     if (channel === "email" && !email) throw new ValidationError("email", "e-mail requis");
@@ -121,7 +116,7 @@ export function registerAuthRoutes(api: Router): void {
   api.post("/auth/verify-otp", wrap(async (req, res) => {
     const challengeId = optionalString(req.body, "challengeId", { max: 36 });
     // Compatibilité des outils de démo locaux ; ce chemin n'est jamais disponible en production.
-    if (isDemoMode() && !challengeId) { session(req, res, await demoLogin(phoneFrom(req.body))); return; }
+    if (isDemoMode() && !challengeId) { session(req, res, await demoLogin(readAuthPhone(req.body))); return; }
     if (!challengeId) throw new ValidationError("challengeId", "identifiant de vérification requis");
     const code = requiredString(req.body, "code", { max: 6 });
     // Ni phone ni email fournis dans cette requête ne peuvent remplacer le compte fixé par le challenge.

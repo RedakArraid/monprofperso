@@ -2,6 +2,8 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { createHmac } from "crypto";
 import { pool } from "./db";
 import { currentUserId, requireAdmin, requireRecentAuth, isDemoMode, normalizeAuthPhone } from "./auth";
+import { readAuthPhone } from "./authPhones";
+import { ValidationError } from "./validate";
 import { getOtpChannels, loadOtpSettings } from "./otp";
 import { currentConsentVersion } from "./consent";
 import { r2Ready } from "./storage";
@@ -176,8 +178,9 @@ async function isLaunchTester(req: Request, res: Response): Promise<boolean> {
     const row = (await pool.query("SELECT phone FROM users WHERE id=$1 AND deleted_at IS NULL AND phone_verified_at IS NOT NULL", [res.locals.userId])).rows[0];
     return Boolean(row && configured.includes(normalizeAuthPhone(row.phone)));
   }
-  return req.path.toLowerCase().replace(/\/$/, "") === "/auth/signup"
-    && typeof req.body?.phone === "string" && configured.includes(normalizeAuthPhone(req.body.phone));
+  if (req.path.toLowerCase().replace(/\/$/, "") !== "/auth/signup") return false;
+  try { return configured.includes(readAuthPhone(req.body)); }
+  catch (error) { if (error instanceof ValidationError) return false; throw error; }
 }
 
 /** Persistent IP quotas are checked before parsing large public form uploads. */

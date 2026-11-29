@@ -146,6 +146,7 @@ function resetLoginChallenge() {
   clearInterval(loginTimer);
   $("#otpFields").hidden = true;
   $("#otpActions").hidden = true;
+  $("#loginPhoneFields").hidden = false;
   $("#loginChannelFields").hidden = false;
   $("#phone").readOnly = false;
   $("#loginOtp").disabled = true;
@@ -174,6 +175,7 @@ function receiveLoginResponse(r) {
     loginResendAt = Date.now() + 60000;
     $("#otpFields").hidden = false;
     $("#otpActions").hidden = false;
+    $("#loginPhoneFields").hidden = true;
     $("#loginChannelFields").hidden = true;
     $("#phone").readOnly = true;
     $("#loginOtp").disabled = false;
@@ -237,11 +239,11 @@ $("#loginForm").addEventListener("submit", async (e) => {
         method: "POST", body: { challengeId: loginChallenge.challengeId, code: $("#loginOtp").value.trim() },
       }));
     } else {
-      const phone = normalizePhone($("#phone").value);
+      const phone = $("#phone").value.trim();
       if (!phone) throw new Error("Indiquez votre numéro administrateur.");
       const channel = $("#loginChannel").value;
       receiveLoginResponse(await api("/api/auth/login", {
-        method: "POST", body: { phone, channel, email: channel === "email" ? $("#loginEmail").value.trim() : undefined },
+        method: "POST", body: { phone, phoneCountry: $("#loginPhoneCountry").value, channel, email: channel === "email" ? $("#loginEmail").value.trim() : undefined },
       }));
     }
   } catch (ex) {
@@ -264,6 +266,7 @@ function logout() {
   $("#app").hidden = true;
   $("#login").hidden = false;
   $("#phone").value = "";
+  $("#loginPhoneCountry").value = "CI";
 }
 
 let adminUserId = null;
@@ -290,6 +293,13 @@ function enterApp(user) {
 async function boot() {
   try {
     const channels = await api("/api/auth/otp-channels");
+    const phoneCountries = asList(channels.phoneCountries);
+    if (phoneCountries.length) {
+      const countrySelect = $("#loginPhoneCountry");
+      const selected = countrySelect.value;
+      countrySelect.replaceChildren(...phoneCountries.map(({ code, name, callingCode }) => new Option(`${name} (${callingCode})`, code)));
+      countrySelect.value = selected;
+    }
     const select = $("#loginChannel");
     select.querySelector('[value="whatsapp"]').disabled = !channels.whatsapp && !channels.demo;
     select.querySelector('[value="email"]').disabled = !channels.email;
