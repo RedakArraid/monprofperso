@@ -122,6 +122,7 @@ $mpp_healthy || { echo 'Les six conteneurs ne sont pas devenus sains.' >&2; exit
 # Node existe dans l'image API ; les requêtes passent bien par chaque Nginx web.
 cat > "$mpp_work/probe.cjs" <<'NODE'
 const assert = require('node:assert/strict');
+const { get } = require('node:http');
 const [web, revision, mode] = process.argv.slice(1);
 const expected = { OTP_WHATSAPP_API_KEY:'alpha$TOKEN"quote\'single', OTP_SMTP_PASS:String.raw`abc\nxyz\\tail`,
   POSTGRES_PASSWORD:'ci-only-postgres-$TOKEN-"quote"', JWT_SECRET:'ci-isolation-only-$TOKEN-"quote"-0123456789abcdef' };
@@ -132,12 +133,14 @@ for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYST
 (async () => {
   const host = mode === 'production' ? 'www.monprofperso.com' : 'staging.monprofperso.com';
   for (const route of ['/', '/admin/', '/espace/', '/connexion.html']) {
-    const response = await fetch(`http://${web}${route}`,{headers:{Host:host},signal:AbortSignal.timeout(10000)});
-    assert.equal(response.status,200,`${mode} ${route}`);
-    await response.body.cancel();
-    assert.match(response.headers.get('content-security-policy') || '',/script-src 'self';/);
-    assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-    if (route !== '/') assert.match(response.headers.get('cache-control') || '',/no-store/);
+    const response = await new Promise((resolve, reject) => {
+      get(`http://${web}${route}`, {headers:{Host:host}, signal:AbortSignal.timeout(10000)}, resolve).on('error',reject);
+    });
+    response.resume();
+    assert.equal(response.statusCode,200,`${mode} ${route}`);
+    assert.match(response.headers['content-security-policy'] || '',/script-src 'self';/);
+    assert.equal(response.headers['strict-transport-security'],'max-age=31536000');
+    if (route !== '/') assert.match(response.headers['cache-control'] || '',/no-store/);
   }
   for (const [route,status] of [['/ready',503],['/ready',503],['/ready',503],['/health',200],['/api/capabilities',200],['/.env.production',404],['/.env.staging',404],['/nginx.conf',404]]) {
     const response = await fetch(`http://${web}${route}`,{redirect:'manual',signal:AbortSignal.timeout(10000)});
