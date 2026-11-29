@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -425,9 +426,9 @@ fun ProductionEarningsScreen(nav: NavActions) {
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var amount by remember { mutableStateOf("") }
-    var provider by remember { mutableStateOf("orange") }
-    var requestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var provider by rememberSaveable { mutableStateOf("orange") }
+    var requestKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     suspend fun reload() { state = Api.service.teacherEarnings() }
     LaunchedEffect(Unit) { busy = true; try { reload() } catch (e: Exception) { error = failureText(e) } finally { busy = false } }
     AkScreen(applyBottomInset = false) {

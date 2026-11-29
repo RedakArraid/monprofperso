@@ -164,6 +164,8 @@ test('consentement : fichier révisé sans changement de version, ancien accord 
 
 test('notifications : destination vérifiée, aucune promotion, retrait des préférences avant envoi', async () => {
   const unverified = await user(), verified = await user('parent',true);
+  assert.equal((await pool.query('SELECT notifications_whatsapp FROM users WHERE id=$1', [verified.id])).rows[0].notifications_whatsapp, false);
+  await pool.query('UPDATE users SET notifications_whatsapp=true WHERE id=ANY($1::int[])', [[unverified.id, verified.id]]);
   await notify(unverified); await notify(verified,'gift');
   const id = await notify(verified);
   const deliveries = (await pool.query('SELECT * FROM notification_deliveries')).rows;
@@ -177,7 +179,9 @@ test('notifications : destination vérifiée, aucune promotion, retrait des pré
 });
 
 test('notifications : envoi générique, échec repris durablement et abandon borné', async () => {
-  const owner = await user('parent',true), id = await notify(owner);
+  const owner = await user('parent',true);
+  await pool.query('UPDATE users SET notifications_whatsapp=true WHERE id=$1', [owner.id]);
+  const id = await notify(owner);
   process.env.NOTIFICATIONS_ENABLED = 'true'; providerStatus = 503;
   let result = await deliverQueuedNotifications(); assert.equal(result.failed,1);
   let row = (await pool.query('SELECT * FROM notification_deliveries WHERE notification_id=$1',[id])).rows[0];

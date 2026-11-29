@@ -32,13 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ci.monprofperso.app.nav.NavActions
@@ -448,12 +449,16 @@ private fun ConsentCheckbox(checked: Boolean, onToggle: () -> Unit, label: Strin
 /** Case CGU avec « Conditions d'utilisation » et « politique de confidentialité » cliquables (ouvrent le PDF). */
 @Composable
 private fun ConsentCheckboxLinked(checked: Boolean, onToggle: () -> Unit, onOpenCgu: () -> Unit, onOpenPrivacy: () -> Unit) {
-    val link = SpanStyle(color = AkColors.Green, fontWeight = FontWeight.Bold)
+    val link = TextLinkStyles(style = SpanStyle(color = AkColors.Green, fontWeight = FontWeight.Bold))
     val annotated = buildAnnotatedString {
         append("J'accepte les ")
-        pushStringAnnotation("cgu", "cgu"); withStyle(link) { append("Conditions d'utilisation") }; pop()
+        withLink(LinkAnnotation.Clickable("cgu", link) { onOpenCgu() }) {
+            append("Conditions d'utilisation")
+        }
         append(" et la ")
-        pushStringAnnotation("privacy", "privacy"); withStyle(link) { append("politique de confidentialité") }; pop()
+        withLink(LinkAnnotation.Clickable("privacy", link) { onOpenPrivacy() }) {
+            append("politique de confidentialité")
+        }
         append(".")
     }
     Row(verticalAlignment = Alignment.Top) {
@@ -467,16 +472,11 @@ private fun ConsentCheckboxLinked(checked: Boolean, onToggle: () -> Unit, onOpen
             if (checked) Icon(Icons.Filled.Check, null, tint = AkColors.White, modifier = Modifier.size(13.dp))
         }
         Spacer(Modifier.width(9.dp))
-        ClickableText(
+        Text(
             text = annotated,
+            modifier = Modifier.clickable(onClick = onToggle),
             style = TextStyle(fontFamily = Hanken, fontSize = 12.5.sp, color = AkColors.Muted, lineHeight = 18.sp),
-        ) { offset ->
-            when {
-                annotated.getStringAnnotations("cgu", offset, offset).isNotEmpty() -> onOpenCgu()
-                annotated.getStringAnnotations("privacy", offset, offset).isNotEmpty() -> onOpenPrivacy()
-                else -> onToggle()
-            }
-        }
+        )
     }
 }
 

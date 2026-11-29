@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url);
 const { pool } = require("../dist/db.js");
 const { signJwt } = require("../dist/auth.js");
 const courseApi = require("../dist/courseLifecycle.js");
+const { courseParty } = require("../dist/courseOperations.js");
 const finance = require("../dist/finance.js");
 const payments = require("../dist/payments.js");
 const { api } = require("../dist/routes.js");
@@ -24,6 +25,12 @@ let actors = {}, teacherId, server, base, sequence = 0;
 const courseIds = [];
 const response = data => new Response(JSON.stringify({ status: true, data }), { status: 200, headers: { "Content-Type": "application/json" } });
 const key = () => crypto.randomUUID();
+
+test("cours : on ne déduit pas une participation professeur d’une fiche absente", () => {
+  const course = { user_id: 10, teacher_id: null };
+  assert.throws(() => courseParty(course, { id: 20, role: "teacher", teacherId: null }), { code: "not_found" });
+  assert.equal(courseParty(course, { id: 10, role: "teacher", teacherId: null }), "parent");
+});
 
 before(async () => {
   teacherId = (await pool.query(`INSERT INTO teachers(initials,name,subjects,rating,reviews_count,location,price_per_hour,levels,formats,needs_confirmed)
@@ -203,6 +210,9 @@ test("devis public : version juridique courante exigée, consentement du compte 
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM course_needs WHERE user_id=$1", [actors.other.id])).rows[0].n, before);
   const accepted = await http("POST", "/needs/public", undefined, { ...payload, consentVersion: version });
   assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+  const lead = (await pool.query("SELECT user_id,lead_phone,lead_consent_version FROM course_needs WHERE id=$1",
+    [Number(accepted.body.reference.split('-')[1])-2000])).rows[0];
+  assert.deepEqual(lead, { user_id: null, lead_phone: actors.other.phone, lead_consent_version: version });
   const user = (await pool.query("SELECT full_name,consent_version,consent_at FROM users WHERE id=$1", [actors.other.id])).rows[0];
   assert.equal(user.full_name, "Fixture other");
   assert.equal(user.consent_version, "fixture-old-consent");

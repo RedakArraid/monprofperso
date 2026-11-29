@@ -2,11 +2,16 @@ package ci.monprofperso.app.data
 
 import ci.monprofperso.app.BuildConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.google.gson.Gson
 import retrofit2.HttpException
 
 /** Une session existe seulement après preuve OTP ou réponse explicite d'un serveur de démonstration. */
 object Auth {
+    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     const val ADMIN_PHONE = "+2250700000001"
     private val apiRole = listOf("parent", "student", "teacher")
 
@@ -163,8 +168,16 @@ object Auth {
         }
     }
 
+    fun requireLogin() {
+        logout()
+        AppState.authError = "Reconnectez-vous pour vérifier votre identité."
+        AppState.sessionNeedsLogin = true
+    }
+
     fun logout() {
+        val token = TokenStore.token
         TokenStore.clear()
+        if (token != null) sessionScope.launch { runCatching { Api.service.revokeSession("Bearer $token") } }
         AppState.authRole = null
         AppState.authTeacherId = null
         AppState.authChallengeId = null

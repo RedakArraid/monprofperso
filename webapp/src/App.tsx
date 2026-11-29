@@ -49,7 +49,6 @@ function RequireAuth({ children }: { children: import("react").ReactNode }) {
   }
   if (!user) return <Navigate to={location.pathname === "/parametres" ? "/login?next=suppression" : "/login"} replace />;
   if (user.role === "admin" && location.pathname !== "/parametres") {
-    localStorage.setItem("mpp_admin_jwt", localStorage.getItem("mpp_user_jwt") || "");
     window.location.href = "/admin/";
     return null;
   }

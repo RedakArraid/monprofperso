@@ -1,7 +1,8 @@
 import type { Router } from "express";
 import { validateConsentVersion } from "./consent";
 import { pool } from "./db";
-import { putFile, removeFile } from "./storage";
+import { putFile, finalizePrivateUploads } from "./storage";
+import { inTransaction } from "./courseOperations";
 import {
   ValidationError,
   optionalString,
@@ -44,7 +45,7 @@ async function storeUpload(
   }
   const buffer = Buffer.from(contentBase64, "base64");
   if (buffer.length > 8_000_000) throw new ValidationError("file", "fichier trop volumineux (max 8 Mo)");
-  const storageKey = await putFile(buffer, mimeType, fileName, prefix);
+  const storageKey = await putFile(buffer, mimeType, fileName, prefix, true);
   return { storageKey, content: storageKey ? null : buffer, size: buffer.length };
 }
 
@@ -189,7 +190,8 @@ export function registerTeacherApplicationRoutes(
     const negotiable = b.negotiable === true || b.negotiable === "true";
 
     try {
-      const r = await pool.query(
+      const r = await inTransaction(async db => {
+        const inserted = await db.query(
         `INSERT INTO teacher_applications (
            full_name, phone, email, subjects, location, price_per_hour, bio, experience,
            levels, formats, programs, negotiable,
@@ -216,10 +218,12 @@ export function registerTeacherApplicationRoutes(
           photo.storageKey, photo.content,
           consentVersion, new Date(),
         ],
-      );
+        );
+        await finalizePrivateUploads(db, [idCard.storageKey, diploma.storageKey, photo.storageKey]);
+        return inserted;
+      });
       res.status(201).json(r.rows[0]);
     } catch (e: any) {
-      await Promise.all([idCard.storageKey, diploma.storageKey, photo.storageKey].map(removeFile));
       // L'index protège aussi deux soumissions simultanées, après le précontrôle.
       if (e?.code === "23505" && e?.constraint === "teacher_applications_phone_active_uq") {
         res.status(409).json({ error: "conflict", message: "candidature déjà en cours pour ce numéro" });

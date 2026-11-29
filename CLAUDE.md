@@ -75,18 +75,22 @@ converties en nombres et les `DATE` restent au format texte pour les clients nat
   Aucun JWT n’est disponible avant `POST /auth/verify-otp {challengeId,code}`.
 - `POST /auth/request-otp {challengeId}` renouvelle un challenge. Le code expire,
   le nombre d’essais est limité et la preuve n’est consommable qu’une fois.
-- `GET /auth/otp-channels` renvoie `demo`, `whatsapp`, `email`, `defaultChannel`
-  et `consentVersion`. Il n’existe pas de champ global `enabled` dans ce contrat.
+- Le plafond est de dix challenges par numéro sur 24 heures glissantes. Chaque
+  appel WhatsApp ou SMTP dispose de 15 secondes. Le code expire après 10 minutes
+  par défaut, avec une durée configurable entre 1 et 30 minutes.
+- `GET /auth/otp-channels` renvoie `demo`, `enabled`, `whatsapp`, `email`,
+  `defaultChannel`, `codeLength`, `ttlMinutes` et `consentVersion`.
 - Les JWT v2 expirent après 24 heures. Le rôle, le compte actif et le lien
   professeur sont relus en base ; aucun utilisateur ni professeur de secours
-  n’est attribué à une requête anonyme ou à une fiche manquante.
+  n’est attribué à une requête anonyme ou à une fiche manquante. Le navigateur
+  utilise un cookie HttpOnly. La déconnexion révoque la session côté serveur.
 - `/teacher/*` exige un compte de rôle professeur relié à une fiche ; les
   nouvelles réservations exigent en plus un professeur non archivé, vérifié,
   avec un compte actif. L’archivage conserve l’accès nécessaire à la clôture
   des cours et obligations existants. `/admin/*` exige le rôle administrateur.
 - Une preuve d’identité datant de moins de 15 minutes est requise pour les
   actions sensibles qui utilisent `requireRecentAuth`, notamment export,
-  demande de suppression, demande de reversement et écritures financières admin.
+  demande de suppression, demande de reversement et écritures administrateur.
   L’erreur `reauthentication_required` doit conduire à une nouvelle connexion,
   sans rejouer automatiquement l’action.
 - `DEMO_MODE=true` est réservé au développement/test hors production.

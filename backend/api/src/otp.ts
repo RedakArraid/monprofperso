@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { Socket } from "node:net";
 import nodemailer from "nodemailer";
 import { pool } from "./db";
 import { ValidationError } from "./validate";
@@ -71,7 +72,8 @@ function whatsAppAuthHeaders(apiKey: string | undefined): Record<string, string>
   return headers;
 }
 
-const WHATSAPP_FETCH_MS = 15_000;
+const DAILY_PHONE_LIMIT = 10;
+const PROVIDER_TIMEOUT_MS = 15_000;
 
 async function postOpenWaSendText(
   settings: Record<string, string>,
@@ -80,25 +82,20 @@ async function postOpenWaSendText(
 ): Promise<void> {
   const url = openWaSendTextUrl(settings);
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), WHATSAPP_FETCH_MS);
+  const timer = setTimeout(() => ac.abort(), PROVIDER_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: whatsAppAuthHeaders(settings.otp_whatsapp_api_key),
       body: JSON.stringify({ chatId: toWhatsAppId(to), text: content }),
       signal: ac.signal,
+      redirect: "error",
     });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new Error(`OpenWA ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
-    }
+    await res.body?.cancel();
+    if (!res.ok) throw new Error(`OpenWA a répondu avec le statut ${res.status}.`);
   } catch (e: unknown) {
-    if (e instanceof Error && e.name === "AbortError") {
-      throw new Error(`OpenWA timeout (${WHATSAPP_FETCH_MS / 1000}s) — URL injoignable : ${url}`);
-    }
-    if (e instanceof TypeError) {
-      throw new Error(`OpenWA injoignable (${url}) : ${e.message}`);
-    }
+    if (ac.signal.aborted) throw new Error("Délai d’envoi WhatsApp dépassé.");
+    if (e instanceof TypeError) throw new Error("Passerelle WhatsApp injoignable.");
     throw e;
   } finally {
     clearTimeout(timer);
@@ -165,11 +162,13 @@ async function sendWhatsApp(settings: Record<string, string>, phone: string, cod
   await postOpenWaSendText(settings, phone, content);
 }
 
-async function sendEmail(settings: Record<string, string>, email: string, code: string, ttl: number) {
+async function sendSmtp(settings: Record<string, string>, to: string, subject: string, text: string) {
   const port = parseInt(settings.otp_smtp_port || "587", 10) || 587;
+  const socket = new Socket();
   const transporter = nodemailer.createTransport({
     host: settings.otp_smtp_host.trim(),
-    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000,
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: PROVIDER_TIMEOUT_MS,
+    socket,
     disableFileAccess: true, disableUrlAccess: true,
     port,
     secure: isTrue(settings.otp_smtp_secure),
@@ -177,12 +176,24 @@ async function sendEmail(settings: Record<string, string>, email: string, code: 
       ? { user: settings.otp_smtp_user.trim(), pass: settings.otp_smtp_pass }
       : undefined,
   });
-  await transporter.sendMail({
-    from: settings.otp_smtp_from.trim() || settings.otp_smtp_user.trim(),
-    to: email,
-    subject: "Votre code Mon Prof Perso",
-    text: `Bonjour,\n\nVotre code de vérification Mon Prof Perso est : ${code}\n\nIl est valide ${ttl} minute${ttl > 1 ? "s" : ""}. Ne le partagez avec personne.\n\n— Mon Prof Perso`,
-  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Délai d’envoi SMTP dépassé.")), PROVIDER_TIMEOUT_MS);
+    });
+    await Promise.race([timeout, transporter.sendMail({
+      from: settings.otp_smtp_from.trim() || settings.otp_smtp_user.trim(), to, subject, text,
+    })]);
+  } finally {
+    clearTimeout(timer);
+    socket.destroy();
+    transporter.close();
+  }
+}
+
+async function sendEmail(settings: Record<string, string>, email: string, code: string, ttl: number) {
+  await sendSmtp(settings, email, "Votre code Mon Prof Perso",
+    `Bonjour,\n\nVotre code de vérification Mon Prof Perso est : ${code}.\n\nIl est valide ${ttl} minute${ttl > 1 ? "s" : ""}. Ne le partagez avec personne.\n\n— Mon Prof Perso`);
 }
 
 export type Registration = {
@@ -240,6 +251,15 @@ async function issueChallenge(input: ChallengeInput): Promise<ChallengeResponse>
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`otp-phone:${input.phone}`]);
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`otp-ip:${hashedIp}`]);
+    const daily = (await client.query(
+      `SELECT count(*)::int AS count,
+              ceil(extract(epoch FROM min(created_at) + interval '24 hours' - now()))::int AS retry_after
+         FROM auth_challenges WHERE phone=$1 AND created_at > now() - interval '24 hours'`,
+      [input.phone],
+    )).rows[0];
+    if (daily.count >= DAILY_PHONE_LIMIT) {
+      throw new AuthError(429, "otp_rate_limited", "Limite de codes atteinte pour ce numéro. Réessayez plus tard.", daily.retry_after);
+    }
     const recent = (await client.query(
       `SELECT count(*)::int AS count,
               COALESCE(extract(epoch FROM (now() - max(created_at))), 9999) AS elapsed
@@ -408,14 +428,7 @@ export async function deliverServiceNotification(channel: OtpChannel, destinatio
     return;
   }
   if (!isTrue(settings.otp_smtp_enabled)) throw new Error("notification_channel_unavailable");
-  const transporter = nodemailer.createTransport({
-    host: settings.otp_smtp_host.trim(), port: Number(settings.otp_smtp_port || 587),
-    secure: isTrue(settings.otp_smtp_secure), connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000,
-    disableFileAccess: true, disableUrlAccess: true,
-    auth: settings.otp_smtp_user ? { user: settings.otp_smtp_user, pass: settings.otp_smtp_pass } : undefined,
-  });
-  try { await transporter.sendMail({ from: settings.otp_smtp_from, to: destination, subject: "Mon Prof Perso — mise à jour de votre cours", text }); }
-  finally { transporter.close(); }
+  await sendSmtp(settings, destination, "Mon Prof Perso — mise à jour de votre cours", text);
 }
 
 /** Compatibilité d'import : les anciens codes par destination ne peuvent plus ouvrir de session. */
@@ -487,21 +500,7 @@ export async function testWhatsApp(settings: Record<string, string>, phone: stri
 export async function testSmtp(settings: Record<string, string>, email: string): Promise<void> {
   const host = settings.otp_smtp_host?.trim();
   if (!host) throw new ValidationError("otp_smtp_host", "serveur SMTP requis");
-  const port = parseInt(settings.otp_smtp_port || "587", 10) || 587;
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: isTrue(settings.otp_smtp_secure),
-    auth: settings.otp_smtp_user?.trim()
-      ? { user: settings.otp_smtp_user.trim(), pass: settings.otp_smtp_pass }
-      : undefined,
-  });
-  await transporter.sendMail({
-    from: settings.otp_smtp_from?.trim() || settings.otp_smtp_user?.trim(),
-    to: email,
-    subject: TEST_EMAIL_SUBJECT,
-    text: TEST_EMAIL_BODY,
-  });
+  await sendSmtp(settings, email, TEST_EMAIL_SUBJECT, TEST_EMAIL_BODY);
 }
 
 export async function runOtpIntegrationTest(opts: {

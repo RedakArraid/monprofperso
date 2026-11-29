@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.runtime.LaunchedEffect
 import ci.monprofperso.app.data.Api
 import ci.monprofperso.app.data.Auth
@@ -497,7 +498,7 @@ fun CompleteTeacherProfileScreen(nav: NavActions) {
 @Composable
 private fun ProfilePickField(value: String, expanded: Boolean, onExpanded: (Boolean) -> Unit, options: List<String>, onSelect: (String) -> Unit) {
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = onExpanded, modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(value = value, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth().menuAnchor(),
+        OutlinedTextField(value = value, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }, shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AkColors.Green, unfocusedBorderColor = AkColors.Border, focusedContainerColor = AkColors.White, unfocusedContainerColor = AkColors.White))
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { onExpanded(false) }) {

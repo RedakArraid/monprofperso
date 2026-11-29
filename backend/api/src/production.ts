@@ -64,7 +64,7 @@ const meaningful = (value: string) => value.trim().length >= 3 && !/⟨|⟩|GENE
 export async function configurationFingerprint(): Promise<string> {
   const keys = ["NODE_ENV", "APP_ENV", "DEMO_MODE", "PAYSTACK_MOCK", "PAYSTACK_SECRET_KEY", "PAYSTACK_PUBLIC_KEY",
     "PUBLIC_WEB_URL", "CORS_ALLOWED_ORIGINS", "TRUST_PROXY", "ONLINE_COURSES_ENABLED", "WORKER_ENABLED",
-    "NOTIFICATIONS_ENABLED", "S3_ENDPOINT", "S3_PORT", "S3_USE_SSL", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET",
+    "NOTIFICATIONS_ENABLED", "S3_ENDPOINT", "S3_PORT", "S3_USE_SSL", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET",
     "PGHOST", "PGPORT", "PGUSER", "PGDATABASE"];
   const settings = (await pool.query(`SELECT key,value FROM app_settings WHERE key=ANY($1::text[]) ORDER BY key`,
     [["commission_pct", "contact_email", "contact_phone", ...OPERATION_SETTINGS.map((key) => `operations_${key}`)]])).rows;
@@ -161,10 +161,10 @@ async function isLaunchTester(req: Request, res: Response): Promise<boolean> {
   const configured = (process.env.LAUNCH_TEST_PHONES ?? "").split(",").map((v) => v.trim()).filter((v) => /^\+[1-9][0-9]{7,14}$/.test(v));
   if (!configured.length) return false;
   if (res.locals.userId) {
-    const row = (await pool.query("SELECT phone FROM users WHERE id=$1 AND deleted_at IS NULL", [res.locals.userId])).rows[0];
+    const row = (await pool.query("SELECT phone FROM users WHERE id=$1 AND deleted_at IS NULL AND phone_verified_at IS NOT NULL", [res.locals.userId])).rows[0];
     return Boolean(row && configured.includes(normalizeAuthPhone(row.phone)));
   }
-  return ["/auth/signup", "/teacher-applications"].includes(req.path.toLowerCase().replace(/\/$/, ""))
+  return req.path.toLowerCase().replace(/\/$/, "") === "/auth/signup"
     && typeof req.body?.phone === "string" && configured.includes(normalizeAuthPhone(req.body.phone));
 }
 
@@ -199,7 +199,7 @@ productionRouter.get("/capabilities", wrap(async (req, res) => {
 }));
 productionRouter.get("/service-information", wrap(async (_req, res) => { res.json(await operationSettings()); }));
 productionRouter.get("/admin/operations-settings", requireAdmin, wrap(async (_req, res) => { res.json(await operationSettings()); }));
-productionRouter.put("/admin/operations-settings", requireAdmin, wrap(async (req, res) => {
+productionRouter.put("/admin/operations-settings", requireAdmin, requireRecentAuth, wrap(async (req, res) => {
   for (const key of OPERATION_SETTINGS) {
     const value = req.body?.[key];
     if (value !== undefined && (typeof value !== "string" || value.length > 4000)) {

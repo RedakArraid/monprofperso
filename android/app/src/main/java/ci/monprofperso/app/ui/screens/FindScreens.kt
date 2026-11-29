@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Icon
@@ -45,7 +46,7 @@ private data class Teacher(
 private val subjects = listOf(
     Subject("Maths", Icons.Filled.Functions, true),
     Subject("Physique", Icons.Filled.Science, false),
-    Subject("Français", Icons.Filled.MenuBook, true),
+    Subject("Français", Icons.AutoMirrored.Filled.MenuBook, true),
     Subject("Anglais", Icons.Filled.Translate, false),
     Subject("SVT", Icons.Filled.Spa, false),
     Subject("Philo", Icons.Filled.Psychology, true),
@@ -181,7 +182,7 @@ private fun ci.monprofperso.app.data.SubjectDto.toSubject(): Subject =
 private fun subjectIcon(s: String): ImageVector = when (s) {
     "function" -> Icons.Filled.Functions
     "atom" -> Icons.Filled.Science
-    "book" -> Icons.Filled.MenuBook
+    "book" -> Icons.AutoMirrored.Filled.MenuBook
     "translate" -> Icons.Filled.Translate
     "leaf" -> Icons.Filled.Spa
     "brain" -> Icons.Filled.Psychology

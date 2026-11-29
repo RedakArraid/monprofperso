@@ -1,7 +1,7 @@
 /* =====================================================================
  * Console d'administration, Mon Prof Perso
  * Vanilla JS (sans build), consomme l'API REST commune (mêmes endpoints
- * que les apps). Authentification : JWT admin stocké dans localStorage.
+ * que les apps). La session Web utilise un cookie HttpOnly.
  * ===================================================================== */
 
 // --- Base de l'API : même origine en prod (proxy nginx /api), localhost en dev. ---
@@ -16,7 +16,10 @@ function normalizePhone(raw) {
   return p;
 }
 
-const TOKEN_KEY = "mpp_admin_jwt";
+const TOKEN_KEY = "mpp_web_session";
+const SESSION_HEADERS = { "X-MPP-Web-Client": "1" };
+localStorage.removeItem("mpp_user_jwt");
+localStorage.removeItem("mpp_admin_jwt");
 const token = {
   get: () => localStorage.getItem(TOKEN_KEY),
   set: (v) => localStorage.setItem(TOKEN_KEY, v),
@@ -25,9 +28,8 @@ const token = {
 
 // --- Appel API générique (sans cache navigateur : évite les 304 sans corps). ---
 async function api(path, { method = "GET", body, headers = {} } = {}) {
-  const opt = { method, cache: "no-store", headers: { ...headers } };
+  const opt = { method, cache: "no-store", credentials: "include", headers: { ...headers, ...SESSION_HEADERS } };
   const t = token.get();
-  if (t) opt.headers["Authorization"] = "Bearer " + t;
   if (body !== undefined) {
     opt.headers["Content-Type"] = "application/json";
     opt.body = JSON.stringify(body);
@@ -48,6 +50,7 @@ async function api(path, { method = "GET", body, headers = {} } = {}) {
     try { data = JSON.parse(text); } catch (_) { /* corps non JSON */ }
   }
   if (!res.ok) {
+    if (t && token.get() === t && data?.error === "reauthentication_required") reauthenticateAdmin();
     if (res.status === 404) {
       throw new Error("Page API introuvable. Ouvrez https://monprofperso.com/admin/ pour vous connecter.");
     }
@@ -95,7 +98,7 @@ function fileToBase64(file) {
 async function fetchAuthBlob(path) {
   const res = await fetch(API_BASE + path, {
     cache: "no-store",
-    headers: { Authorization: "Bearer " + token.get() },
+    credentials: "include", headers: SESSION_HEADERS,
   });
   if (!res.ok) throw new Error("Téléchargement impossible (" + res.status + ")");
   return res.blob();
@@ -184,8 +187,12 @@ function receiveLoginResponse(r) {
     refreshOtpControls();
     return;
   }
-  if (!r?.token || r.user?.role !== "admin") throw new Error("Ce compte n'est pas administrateur.");
-  token.set(r.token);
+  if (r?.session !== true || r.user?.role !== "admin") {
+    if (r?.session === true) logout();
+    throw new Error("Ce compte n'est pas administrateur.");
+  }
+  token.set(crypto.randomUUID());
+  localStorage.setItem("mpp_user_role", "admin");
   resetLoginChallenge();
   enterApp(r.user);
 }
@@ -248,6 +255,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
 });
 
 function logout() {
+  void api("/api/auth/logout", { method: "POST" }).catch(() => {});
   token.clear();
   localStorage.removeItem("mpp_user_jwt");
   localStorage.removeItem("mpp_user_role");
@@ -278,7 +286,7 @@ function enterApp(user) {
   const destination = returnAdminView || "dashboard"; returnAdminView = null; navigate(destination);
 }
 
-// --- Reprise de session : vérifie le token via /api/me. ---
+// --- Reprise de session via /api/me. ---
 async function boot() {
   try {
     const channels = await api("/api/auth/otp-channels");
@@ -295,8 +303,9 @@ async function boot() {
   try {
     const me = await api("/api/me");
     if (me && me.role === "admin") { enterApp(me); return; }
-  } catch (_) { /* token invalide */ }
-  token.clear();
+  } catch (e) {
+    if (e.status === 401) token.clear();
+  }
 }
 
 /* =====================================================================
@@ -352,7 +361,6 @@ $("#menu").addEventListener("click", (e) => {
 });
 $("#logoutBtn").addEventListener("click", logout);
 $("#reauthBtn").addEventListener("click", reauthenticateAdmin);
-$("#myAccountSettings").addEventListener("click", () => { localStorage.setItem("mpp_user_jwt", token.get() || ""); localStorage.setItem("mpp_user_role", "admin"); });
 $("#burger").addEventListener("click", () => {
   const sidebar = $("#sidebar");
   setSidebarOpen(!sidebar?.classList.contains("open"));
@@ -610,7 +618,7 @@ async function renderNeeds(root) {
     b.addEventListener("click", () => { root.dataset.filter = b.dataset.filter; renderNeeds(root); });
   });
   root.querySelectorAll("[data-price]").forEach((btn) => {
-    btn.addEventListener("click", () => openNeedPrice(btn.dataset.price));
+    btn.addEventListener("click", () => openNeedPrice(needs.find((n) => String(n.id) === btn.dataset.price)));
   });
   root.querySelectorAll("[data-need]").forEach((btn) => {
     btn.addEventListener("click", () => openNeedDetail(needs.find((n) => String(n.id) === btn.dataset.need)));
@@ -627,6 +635,7 @@ function needRow(n) {
       <div class="row-meta">${esc(NEED_STATUS_LABEL[n.status] || n.status)} · ${esc(n.reference || "")}
         · ${esc(n.location || (n.format === "online" ? "En ligne" : "À domicile"))}</div>
       <div class="row-meta">${parentP}${n.netTeacherAmount != null ? " → prof " + net : ""}</div>
+      ${n.guest ? `<div class="row-meta">Contact à vérifier : ${esc(n.parentName)} · ${esc(n.parentPhone)}</div>` : ""}
       ${n.description ? `<div class="row-meta">${esc(n.description)}</div>` : ""}
       ${n.recommendedTeacherName ? `<div class="row-meta">Recommandé : ${esc(n.recommendedTeacherName)}</div>` : ""}
       ${n.documentName ? `<div class="row-meta">📎 ${esc(n.documentName)}</div>` : ""}
@@ -637,7 +646,8 @@ function needRow(n) {
   </div>`;
 }
 
-function openNeedPrice(id) {
+function openNeedPrice(need) {
+  if (!need) return;
   modal("Proposer un tarif", `
     <p class="muted">Le parent paiera ce montant par séance. Le prof verra uniquement le gain net (commission déduite).</p>
     <div class="form-grid">
@@ -648,7 +658,8 @@ function openNeedPrice(id) {
       <div class="field full"><label>Note sur la recommandation</label><input id="np_note" placeholder="Ex. très bon retour BEPC"></div>
     </div>
     <p class="muted" id="np_preview" style="margin-top:8px;font-size:13px">Gain prof estimé : —</p>
-    <div class="form-actions"><button type="button" class="btn btn-primary" id="np_save">Envoyer au parent</button></div>
+    ${need.guest ? `<p class="muted">Contact déclaré : ${esc(need.parentPhone)}. L’équipe communique le devis après vérification du contact.</p>` : ""}
+    <div class="form-actions"><button type="button" class="btn btn-primary" id="np_save">${need.guest ? "Enregistrer le devis" : "Envoyer au parent"}</button></div>
   `, async (back, close) => {
     let commissionPct = 15;
     try {
@@ -685,7 +696,7 @@ function openNeedPrice(id) {
       const parentPrice = Number(back.querySelector("#np_price").value);
       if (!parentPrice || parentPrice < 1000) { toast("Tarif invalide", true); return; }
       try {
-        await api("/api/admin/needs/" + id + "/price", {
+        await api("/api/admin/needs/" + need.id + "/price", {
           method: "PUT",
           body: {
             parentPrice,
@@ -695,7 +706,7 @@ function openNeedPrice(id) {
             recommendedNote: back.querySelector("#np_note").value.trim() || undefined,
           },
         });
-        toast("Tarif proposé au parent");
+        toast(need.guest ? "Devis enregistré" : "Tarif proposé au parent");
         close(); navigate("needs");
       } catch (e) { toast(e.message, true); }
     });
@@ -1333,185 +1344,6 @@ async function renderSocial(root) {
     try {
       await api("/api/admin/settings", { method: "PUT", body });
       toast("Paramètres enregistrés");
-    } catch (e) { toast(e.message, true); }
-  });
-}
-
-/* =====================================================================
- * Vue : OTP & messagerie (WhatsApp OpenWA + SMTP)
- * ===================================================================== */
-function boolField(id, label, hint) {
-  return `<div class="field field-check">
-    <label class="check-row" for="${id}">
-      <input type="checkbox" id="${id}">
-      <span>${esc(label)}</span>
-    </label>
-    ${hint ? `<p class="field-hint">${esc(hint)}</p>` : ""}
-  </div>`;
-}
-
-function otpStatusBanner(s) {
-  const demo = s.otp_demo_mode === "true" || s.otp_demo_mode === "1" || s.otp_enabled !== "true";
-  const wa = s.otp_whatsapp_enabled === "true" && s.otp_whatsapp_base_url?.trim();
-  const mail = s.otp_smtp_enabled === "true" && s.otp_smtp_host?.trim();
-  const pills = [];
-  if (demo) pills.push('<span class="pill orange">Démo</span>');
-  else pills.push('<span class="pill green">OTP actif</span>');
-  if (wa) pills.push('<span class="pill green">WhatsApp</span>');
-  if (mail) pills.push('<span class="pill green">E-mail</span>');
-  return `<div class="otp-status${demo ? " demo" : ""}">${pills.join(" ")}</div>`;
-}
-
-function collectOtpForm() {
-  const boolVal = (id) => {
-    const el = $(id);
-    return el?.checked ? "true" : "false";
-  };
-  return {
-    otp_enabled: boolVal("#otp_enabled"),
-    otp_demo_mode: boolVal("#otp_demo_mode"),
-    otp_code_ttl_minutes: $("#otp_code_ttl_minutes")?.value.trim() ?? "",
-    otp_default_channel: $("#otp_default_channel")?.value ?? "whatsapp",
-    otp_whatsapp_enabled: boolVal("#otp_whatsapp_enabled"),
-    otp_whatsapp_base_url: $("#otp_whatsapp_base_url")?.value.trim() ?? "",
-    otp_whatsapp_api_key: $("#otp_whatsapp_api_key")?.value ?? "",
-    otp_whatsapp_session_id: $("#otp_whatsapp_session_id")?.value.trim() ?? "",
-    otp_smtp_enabled: boolVal("#otp_smtp_enabled"),
-    otp_smtp_host: $("#otp_smtp_host")?.value.trim() ?? "",
-    otp_smtp_port: $("#otp_smtp_port")?.value.trim() ?? "",
-    otp_smtp_secure: boolVal("#otp_smtp_secure"),
-    otp_smtp_user: $("#otp_smtp_user")?.value.trim() ?? "",
-    otp_smtp_pass: $("#otp_smtp_pass")?.value ?? "",
-    otp_smtp_from: $("#otp_smtp_from")?.value.trim() ?? "",
-  };
-}
-
-async function renderOtp(root) {
-  const [s, pub] = await Promise.all([
-    api("/api/admin/otp-settings"),
-    api("/api/settings").catch(() => ({})),
-  ]);
-  const setCheck = (id, on) => { const el = $(id); if (el) el.checked = on === "true" || on === "1"; };
-  root.innerHTML = `
-    ${otpStatusBanner(s)}
-    <div class="card">
-      <h3>Général</h3>
-      <div class="form-grid">
-        ${boolField("otp_enabled", "OTP réel")}
-        ${boolField("otp_demo_mode", "Mode démo")}
-        <div class="field">
-          <label for="otp_code_ttl_minutes">Validité (min)</label>
-          <input id="otp_code_ttl_minutes" type="number" min="1" max="60" value="${esc(s.otp_code_ttl_minutes || "10")}">
-        </div>
-        <div class="field">
-          <label for="otp_default_channel">Canal par défaut</label>
-          <select id="otp_default_channel">
-            <option value="whatsapp">WhatsApp</option>
-            <option value="email">E-mail</option>
-          </select>
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <h3>WhatsApp</h3>
-      <div class="form-grid">
-        ${boolField("otp_whatsapp_enabled", "Activer")}
-        <div class="field full">
-          <label for="otp_whatsapp_base_url">URL</label>
-          <input id="otp_whatsapp_base_url" value="${esc(s.otp_whatsapp_base_url || "")}" placeholder="http://openwa:2785">
-        </div>
-        <div class="field">
-          <label for="otp_whatsapp_session_id">Session</label>
-          <input id="otp_whatsapp_session_id" value="${esc(s.otp_whatsapp_session_id || "")}" placeholder="monprofperso">
-        </div>
-        <div class="field full">
-          <label for="otp_whatsapp_api_key">Clé API</label>
-          <input id="otp_whatsapp_api_key" type="password" value="${esc(s.otp_whatsapp_api_key || "")}" placeholder="Laisser vide pour ne pas changer">
-        </div>
-      </div>
-      <div class="test-row">
-        <div class="field">
-          <label for="test_whatsapp_phone">Test</label>
-          <input id="test_whatsapp_phone" type="tel" placeholder="+2250700000000" value="${esc(pub.contact_phone || "")}">
-        </div>
-        <button type="button" class="btn btn-ghost" id="testWhatsapp">Tester</button>
-      </div>
-    </div>
-    <div class="card">
-      <h3>E-mail</h3>
-      <div class="form-grid">
-        ${boolField("otp_smtp_enabled", "Activer")}
-        <div class="field">
-          <label for="otp_smtp_host">Serveur</label>
-          <input id="otp_smtp_host" value="${esc(s.otp_smtp_host || "")}" placeholder="smtp.example.com">
-        </div>
-        <div class="field">
-          <label for="otp_smtp_port">Port</label>
-          <input id="otp_smtp_port" value="${esc(s.otp_smtp_port || "587")}">
-        </div>
-        ${boolField("otp_smtp_secure", "TLS (465)")}
-        <div class="field">
-          <label for="otp_smtp_user">Utilisateur</label>
-          <input id="otp_smtp_user" value="${esc(s.otp_smtp_user || "")}">
-        </div>
-        <div class="field">
-          <label for="otp_smtp_pass">Mot de passe</label>
-          <input id="otp_smtp_pass" type="password" value="${esc(s.otp_smtp_pass || "")}" placeholder="Laisser vide pour ne pas changer">
-        </div>
-        <div class="field full">
-          <label for="otp_smtp_from">Expéditeur</label>
-          <input id="otp_smtp_from" value="${esc(s.otp_smtp_from || "")}" placeholder="noreply@monprofperso.com">
-        </div>
-      </div>
-      <div class="test-row">
-        <div class="field">
-          <label for="test_smtp_email">Test</label>
-          <input id="test_smtp_email" type="email" placeholder="vous@example.com" value="${esc(pub.contact_email || "")}">
-        </div>
-        <button type="button" class="btn btn-ghost" id="testSmtp">Tester</button>
-      </div>
-    </div>
-    <div class="form-actions">
-      <button type="button" class="btn btn-primary" id="saveOtp">Enregistrer</button>
-    </div>`;
-
-  setCheck("#otp_enabled", s.otp_enabled);
-  setCheck("#otp_demo_mode", s.otp_demo_mode);
-  setCheck("#otp_whatsapp_enabled", s.otp_whatsapp_enabled);
-  setCheck("#otp_smtp_enabled", s.otp_smtp_enabled);
-  setCheck("#otp_smtp_secure", s.otp_smtp_secure);
-  $("#otp_default_channel").value = s.otp_default_channel === "email" ? "email" : "whatsapp";
-
-  async function runTest(btn, channel, destinationId, label) {
-    const dest = $(destinationId)?.value.trim();
-    if (!dest) { toast(`Indiquez ${label} pour le test.`, true); return; }
-    const prev = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "Test en cours…";
-    try {
-      const body = { channel, settings: collectOtpForm() };
-      if (channel === "whatsapp") body.phone = normalizePhone(dest);
-      else body.email = dest;
-      const r = await api("/api/admin/otp-settings/test", { method: "POST", body });
-      toast(r.message || "Test réussi");
-    } catch (e) {
-      toast(e.message || "Échec du test", true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = prev;
-    }
-  }
-
-  $("#testWhatsapp").addEventListener("click", () =>
-    runTest($("#testWhatsapp"), "whatsapp", "#test_whatsapp_phone", "un numéro"));
-  $("#testSmtp").addEventListener("click", () =>
-    runTest($("#testSmtp"), "email", "#test_smtp_email", "une adresse e-mail"));
-
-  $("#saveOtp").addEventListener("click", async () => {
-    try {
-      await api("/api/admin/otp-settings", { method: "PUT", body: collectOtpForm() });
-      toast("Configuration OTP enregistrée");
-      renderOtp(root);
     } catch (e) { toast(e.message, true); }
   });
 }

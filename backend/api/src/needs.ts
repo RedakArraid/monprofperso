@@ -101,6 +101,7 @@ function mapNeed(row: any, child?: any) {
     updatedAt: row.updated_at,
     parentName: row.parent_name ?? null,
     parentPhone: row.parent_phone ?? null,
+    guest: row.user_id == null,
     childName: row.child_name ?? child?.name ?? null,
     childGender: row.child_gender ?? child?.gender ?? null,
     source: row.source ?? "app",
@@ -136,7 +137,8 @@ function mapOpportunity(row: any) {
 
 async function loadNeed(id: number) {
   const r = await pool.query(
-    `SELECT n.*, u.full_name AS parent_name, c.name AS child_name, c.gender AS child_gender,
+    `SELECT n.*, COALESCE(u.full_name, n.lead_name) AS parent_name,
+            COALESCE(u.phone, n.lead_phone) AS parent_phone, c.name AS child_name, c.gender AS child_gender,
             t.name AS recommended_teacher_name
        FROM course_needs n
        LEFT JOIN users u ON u.id = n.user_id
@@ -172,7 +174,7 @@ export async function acceptNeedForTeacher(needId: number, teacherId: number): P
   try {
     await client.query("BEGIN");
     const teacher = (await client.query(
-      "SELECT name, needs_confirmed FROM teachers WHERE id=$1 AND archived_at IS NULL FOR UPDATE", [teacherId],
+      "SELECT name, needs_confirmed FROM teachers WHERE id=$1 AND verified AND archived_at IS NULL FOR UPDATE", [teacherId],
     )).rows[0];
     if (!teacher || !teacher.needs_confirmed) {
       await client.query("ROLLBACK");
@@ -397,23 +399,13 @@ export function registerNeedsRoutes(api: Router, deps: { consentVersion?: string
     if (!consent) throw new ValidationError("consent", "consentement requis");
     const consentVersion = await validateConsentVersion(b.consentVersion);
 
-    const initials = parentName.split(" ").map((s) => s[0]).filter(Boolean).join("").slice(0, 2).toUpperCase() || "AK";
-    const userR = await pool.query(
-      `INSERT INTO users (full_name, phone, role, initials, consent_version, consent_at)
-       VALUES ($1,$2,'parent',$3,$4,now())
-       ON CONFLICT (phone) DO NOTHING
-       RETURNING id`,
-      [parentName, parentPhone, initials, consentVersion],
-    );
-    // Un formulaire public ne peut ni renommer un compte ni modifier son consentement.
-    const userId = userR.rows[0]?.id ?? (await pool.query("SELECT id FROM users WHERE phone=$1", [parentPhone])).rows[0]?.id;
-    if (!userId) throw new Error("lead_account_unavailable");
-
+    // Le contact déclaré reste associé au devis, pas à un titulaire de compte.
     const r = await pool.query(
-      `INSERT INTO course_needs (user_id, subject, level, format, location, description, status, source, duration, duration_minutes)
-       VALUES ($1,$2,$3,$4,$5,$6,'submitted','web','1h30',90)
+      `INSERT INTO course_needs (lead_name, lead_phone, lead_consent_version, lead_consent_at,
+          subject, level, format, location, description, status, source, duration, duration_minutes)
+       VALUES ($1,$2,$3,now(),$4,$5,$6,$7,$8,'submitted','web','1h30',90)
        RETURNING id`,
-      [userId, subject, level, format, location ?? null, description ?? null],
+      [parentName, parentPhone, consentVersion, subject, level, format, location ?? null, description ?? null],
     );
     res.status(201).json({ ok: true, reference: needRef(r.rows[0].id) });
   }));
@@ -448,7 +440,7 @@ export function registerNeedsRoutes(api: Router, deps: { consentVersion?: string
     const u = await pool.query("SELECT teacher_id FROM users WHERE id=$1 AND role='teacher'", [userId]);
     const teacherId = u.rows[0]?.teacher_id as number | null;
     if (!teacherId) { res.status(403).json({ error: "forbidden" }); return; }
-    const t = await pool.query("SELECT needs_confirmed FROM teachers WHERE id=$1", [teacherId]);
+    const t = await pool.query("SELECT needs_confirmed FROM teachers WHERE id=$1 AND verified AND archived_at IS NULL", [teacherId]);
     if (!t.rows[0]?.needs_confirmed) {
       res.json([]);
       return;
@@ -512,11 +504,12 @@ export function registerAdminNeedsRoutes(admin: Router, deps: { serveFile: Serve
   admin.get("/needs", wrap(async (req, res) => {
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
     const params: any[] = [];
-    let sql = `SELECT n.*, u.full_name AS parent_name, u.phone AS parent_phone,
+    let sql = `SELECT n.*, COALESCE(u.full_name, n.lead_name) AS parent_name,
+                      COALESCE(u.phone, n.lead_phone) AS parent_phone,
                       c.name AS child_name, c.gender AS child_gender,
                       t.name AS recommended_teacher_name
                  FROM course_needs n
-                 JOIN users u ON u.id = n.user_id
+                 LEFT JOIN users u ON u.id = n.user_id
                  LEFT JOIN children c ON c.id = n.child_id
                  LEFT JOIN teachers t ON t.id = n.recommended_teacher_id`;
     if (status) {
@@ -562,8 +555,10 @@ export function registerAdminNeedsRoutes(admin: Router, deps: { serveFile: Serve
     );
     if (!r.rows[0]) { res.status(404).json({ error: "not_found" }); return; }
 
-    await notifyUser(r.rows[0].user_id, "tag", "orange",
-      `Tarif proposé pour votre besoin ${needRef(r.rows[0].id)} : ${parentPrice.toLocaleString("fr-FR")} F/séance`);
+    if (r.rows[0].user_id != null) {
+      await notifyUser(r.rows[0].user_id, "tag", "orange",
+        `Tarif proposé pour votre besoin ${needRef(r.rows[0].id)} : ${parentPrice.toLocaleString("fr-FR")} F/séance`);
+    }
 
     const row = await loadNeed(r.rows[0].id);
     res.json(mapNeed(row));

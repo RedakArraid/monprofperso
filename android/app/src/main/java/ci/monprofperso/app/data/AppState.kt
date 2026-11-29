@@ -35,6 +35,7 @@ object AppState {
     var authDestination by mutableStateOf("")
     var authError by mutableStateOf<String?>(null)
     var authErrorCode by mutableStateOf<String?>(null)
+    var sessionNeedsLogin by mutableStateOf(false)
     var otpDemo by mutableStateOf(false)
     var otpCodeLength by mutableIntStateOf(6)
     var otpTtlMinutes by mutableIntStateOf(10)

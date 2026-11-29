@@ -120,7 +120,7 @@ done
 $mpp_healthy || { echo 'Les six conteneurs ne sont pas devenus sains.' >&2; exit 1; }
 
 # Node existe dans l'image API ; les requêtes passent bien par chaque Nginx web.
-mpp_probe="$(cat <<'NODE'
+cat > "$mpp_work/probe.cjs" <<'NODE'
 const assert = require('node:assert/strict');
 const [web, revision, mode] = process.argv.slice(1);
 const expected = { OTP_WHATSAPP_API_KEY:'alpha$TOKEN"quote\'single', OTP_SMTP_PASS:String.raw`abc\nxyz\\tail`,
@@ -130,6 +130,15 @@ assert.ok(process.env.PGPASSWORD === expected.POSTGRES_PASSWORD,'Mot de passe Po
 assert.equal(process.env.RELEASE_SHA,revision); assert.equal(process.env.APP_ENV,mode);
 for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYSTACK_MOCK']) assert.equal(process.env[key],'false');
 (async () => {
+  const host = mode === 'production' ? 'www.monprofperso.com' : 'staging.monprofperso.com';
+  for (const route of ['/', '/admin/', '/espace/', '/connexion.html']) {
+    const response = await fetch(`http://${web}${route}`,{headers:{Host:host},signal:AbortSignal.timeout(10000)});
+    assert.equal(response.status,200,`${mode} ${route}`);
+    await response.body.cancel();
+    assert.match(response.headers.get('content-security-policy') || '',/script-src 'self';/);
+    assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
+    if (route !== '/') assert.match(response.headers.get('cache-control') || '',/no-store/);
+  }
   for (const [route,status] of [['/ready',503],['/ready',503],['/ready',503],['/health',200],['/api/capabilities',200],['/.env.production',404],['/.env.staging',404],['/nginx.conf',404]]) {
     const response = await fetch(`http://${web}${route}`,{redirect:'manual',signal:AbortSignal.timeout(10000)});
     const body = await response.text();
@@ -150,7 +159,7 @@ for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYST
   console.log(`Isolation ${mode} vérifiée : Nginx → API ${revision}, service fermé, dotenv littéral et en-têtes préservés.`);
 })().catch(error => { console.error(error); process.exitCode=1; });
 NODE
-)"
+mpp_probe="$(cat "$mpp_work/probe.cjs")"
 compose prod exec -T api node -e "$mpp_probe" monprofperso-web "$mpp_prod_sha" production
 compose staging exec -T api node -e "$mpp_probe" monprofperso-staging-web "$mpp_staging_sha" staging
 

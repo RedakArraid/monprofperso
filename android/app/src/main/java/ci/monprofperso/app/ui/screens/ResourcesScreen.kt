@@ -33,7 +33,7 @@ import ci.monprofperso.app.ui.theme.Schibsted
 
 /* ====================================================================== *
  * ÉCRAN UTILISATEUR, RESSOURCES & SUPPORTS (lecture seule)
- * Consomme /api/resources en live ; repli sur quelques exemples hors-ligne.
+ * Consomme /api/resources en direct.
  * Filtrage par type (cours/devoir/exercice) et par programme scolaire.
  * ====================================================================== */
 private val resourceFilters = listOf(null to "Tout", "course" to "Cours", "homework" to "Devoirs", "exercise" to "Exercices")
@@ -49,12 +49,6 @@ private fun resTypeIcon(type: String): ImageVector = when (type) {
     else -> Icons.Filled.School
 }
 
-private val fallbackResources = listOf(
-    ResourceDto(1, "course", "maths", "3eme", "standard", "Fiche, Théorème de Thalès", "Rappels de cours et exemples corrigés.", null, null, null, null),
-    ResourceDto(2, "exercise", "physique", "2nde", "standard", "Série d'exercices, Optique", "10 exercices progressifs avec corrigés.", null, null, null, null),
-    ResourceDto(3, "homework", "francais", "1ere", "francais", "Devoir, Commentaire de texte", "Sujet type BAC à rendre.", null, null, null, null),
-)
-
 private fun matchesProgram(r: ResourceDto, filter: String?): Boolean {
     if (filter == null) return true
     val p = r.program ?: "standard"
@@ -68,22 +62,24 @@ fun ResourcesScreen(nav: NavActions) {
     var typeFilter by remember { mutableStateOf<String?>(null) }
     var programFilter by remember { mutableStateOf<String?>(null) }
     var offline by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(typeFilter, programFilter) {
+    LaunchedEffect(typeFilter, programFilter, reload) {
+        all = null
+        offline = false
         val live = runCatching {
             Api.service.resources(type = typeFilter, program = programFilter)
         }.getOrNull()
         if (live != null) {
             offline = false
-            all = live.ifEmpty { fallbackResources }
+            all = live
         } else {
             offline = true
-            all = fallbackResources
         }
     }
 
     val items = (all ?: emptyList()).filter { r ->
-        (typeFilter == null || r.type == typeFilter) && (offline || matchesProgram(r, programFilter))
+        (typeFilter == null || r.type == typeFilter) && matchesProgram(r, programFilter)
     }
 
     AkScreen(applyBottomInset = false) {
@@ -101,7 +97,9 @@ fun ResourcesScreen(nav: NavActions) {
             }
         }
         Column(Modifier.weight(1f).verticalScrollSafe().padding(horizontal = 22.dp).padding(top = 8.dp)) {
-            if (all == null) {
+            if (offline) {
+                OfflineBanner(onRetry = { reload++ })
+            } else if (all == null) {
                 Text("Chargement…", fontFamily = Hanken, fontSize = 13.sp, color = AkColors.Faint)
             } else if (items.isEmpty()) {
                 Text("Aucune ressource disponible pour ce filtre.", fontFamily = Hanken, fontSize = 13.sp, color = AkColors.Faint)

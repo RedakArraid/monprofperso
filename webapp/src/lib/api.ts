@@ -1,5 +1,11 @@
-const TOKEN_KEY = "mpp_user_jwt";
+const SESSION_KEY = "mpp_web_session";
 const ROLE_KEY = "mpp_user_role";
+export const webSessionHeaders = { "X-MPP-Web-Client": "1" };
+
+if (typeof window !== "undefined") {
+  localStorage.removeItem("mpp_user_jwt");
+  localStorage.removeItem("mpp_admin_jwt");
+}
 
 export function apiBase() {
   if (import.meta.env.VITE_API_BASE) return import.meta.env.VITE_API_BASE as string;
@@ -10,14 +16,14 @@ export function apiBase() {
 }
 
 export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t: string, role?: string) => {
-    localStorage.setItem(TOKEN_KEY, t);
+  get: () => localStorage.getItem(SESSION_KEY),
+  set: (marker: string, role?: string) => {
+    localStorage.setItem(SESSION_KEY, marker);
     if (role) localStorage.setItem(ROLE_KEY, role);
   },
   role: () => localStorage.getItem(ROLE_KEY),
   clear: () => {
-    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(ROLE_KEY);
     localStorage.removeItem("mpp_admin_jwt");
     sessionStorage.removeItem("mpp_payment_session");
@@ -43,9 +49,8 @@ export async function api<T = unknown>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     ...(opts.headers as Record<string, string> | undefined),
+    ...webSessionHeaders,
   };
-  const t = tokenStore.get();
-  if (t) headers.Authorization = `Bearer ${t}`;
   let body: BodyInit | undefined;
   if (opts.body !== undefined && opts.body !== null) {
     headers["Content-Type"] = "application/json";
@@ -57,6 +62,7 @@ export async function api<T = unknown>(
     res = await fetch(apiBase() + path, {
       ...rest,
       method: opts.method || "GET",
+      credentials: "include",
       cache: "no-store",
       headers,
       body,

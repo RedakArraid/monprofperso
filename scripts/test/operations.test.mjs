@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { parseEnv, parseComposeEnv, repository, lock } from "../ops/common.mjs";
 import { checkCi, REQUIRED_JOBS, validateCiRun } from "../ops/ci.mjs";
 import { requireSameSchema } from "../ops/deploy.mjs";
-import { validateBackupDestination, verifyTar } from "../ops/backup.mjs";
+import { backupTarCommand, validateBackupDestination, verifyTar } from "../ops/backup.mjs";
 import { smoke } from "../ops/smoke.mjs";
 import { monitor } from "../ops/monitor.mjs";
 
@@ -88,14 +88,19 @@ test("restauration : archive incomplète ou contenant un lien refusée avant ext
     await fs.writeFile(path.join(folder,"database.dump"),"fixture");
     await fs.writeFile(path.join(folder,"release.json"),"{}");
     const archive = path.join(folder,"archive.tar");
-    const tar = names => { const r=spawnSync("tar",["-cf",archive,"-C",folder,...names],{encoding:"utf8"});assert.equal(r.status,0,r.stderr); };
-    tar(["database.dump","release.json","objects"]);
+    const { tar, format, archiveEnv } = await backupTarCommand(process.env);
+    const createArchive = () => {
+      const result = spawnSync(tar, [...format, "-cf", archive, "-C", folder, "database.dump", "release.json", "objects"],
+        { env: archiveEnv, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    createArchive();
     await assert.rejects(verifyTar(archive),/incomplète/);
     await fs.writeFile(path.join(folder,"objects/manifest.json"),"{\"version\":1,\"files\":[]}");
-    tar(["database.dump","release.json","objects"]);
+    createArchive();
     assert.ok((await verifyTar(archive)).includes("database.dump"));
     await fs.symlink("/etc/passwd",path.join(folder,"objects", "b".repeat(64)));
-    tar(["database.dump","release.json","objects"]);
+    createArchive();
     await assert.rejects(verifyTar(archive),/type de fichier interdit/);
   } finally { await fs.rm(folder,{recursive:true,force:true}); }
 });
