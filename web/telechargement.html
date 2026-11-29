@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Télécharger Mon Prof Perso</title>
+  <meta name="description" content="Installer Mon Prof Perso sur Android via Google Play ou télécharger l’APK officiel.">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/telechargement.css">
+</head>
+<body>
+  <main class="container download-page">
+    <a href="/" class="brand"><img src="/assets/mp2-logo.png" alt="" class="brand-logo"><span class="brand-name">Mon Prof Perso</span></a>
+    <h1>Télécharger Mon Prof Perso</h1>
+    <p>L’application Android vous permet de retrouver vos cours et vos réservations.</p>
+    <section aria-labelledby="download-title">
+      <h2 id="download-title">Android</h2>
+      <p id="download-status" role="status">Vérification de la disponibilité…</p>
+      <div class="download-actions">
+        <a id="play-link" class="btn btn-primary" hidden>Ouvrir Google Play</a>
+        <a id="apk-link" class="btn btn-ghost" href="/telechargement/android.apk" hidden>Télécharger l’APK</a>
+      </div>
+      <details id="apk-details" hidden>
+        <summary>Installation et vérification de l’APK</summary>
+        <p>Ouvrez le fichier téléchargé sur votre appareil Android. Si Android le demande, autorisez l’installation depuis votre navigateur puis désactivez cette autorisation après l’installation.</p>
+        <p>Somme SHA-256 <code id="apk-sha256"></code></p>
+      </details>
+      <noscript>Activez JavaScript pour vérifier la disponibilité de l’application.</noscript>
+    </section>
+    <a href="/espace/" class="btn btn-ghost">Ouvrir mon espace dans le navigateur</a>
+  </main>
+  <script src="/js/telechargement.js" defer></script>
+</body>
+</html>

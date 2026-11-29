@@ -47,7 +47,7 @@ Les valeurs réelles restent hors Git.
 | `OTP_*` | Configurer les destinations côté serveur avec `OTP_WHATSAPP_BASE_URL`, `OTP_WHATSAPP_SESSION_ID`, `OTP_SMTP_HOST`, `OTP_SMTP_PORT` et `OTP_SMTP_SECURE`. Recopier les anciens réglages de la console dans l’environnement de déploiement. Vérifier WhatsApp avant la première connexion administrateur. |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` en staging, `sk_live_…` en production ; l’absence de clé laisse le paiement indisponible |
 | `TRUST_PROXY` | Adresses ou CIDR des proxies réellement utilisés ; aucune confiance globale dans les en-têtes entrants |
-| `S3_*` | Bucket et accès propres à l’environnement si le stockage objet est utilisé ; sinon les fichiers sont conservés en BYTEA |
+| `R2_*` | Endpoint Cloudflare R2, bucket privé et identifiants de portée limitée, dédiés à l’environnement |
 | `PUBLIC_WEB_URL`, `CORS_ALLOWED_ORIGINS` | URL HTTPS et origines réellement servies |
 | `RELEASE_SHA` | SHA Git complet livré et contrôlé par la CI |
 | `SERVICE_OPEN` | `false` pendant préparation et recette ; ouverture explicite seulement après validation |

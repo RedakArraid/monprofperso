@@ -84,8 +84,8 @@ for (const [mode, letter, number] of [['production','a','1'], ['staging','b','2'
     OTP_ENABLED: 'false', OTP_WHATSAPP_ENABLED: 'false', OTP_EMAIL_ENABLED: 'false',
     OTP_WHATSAPP_BASE_URL: '', OTP_WHATSAPP_SESSION_ID: '',
     OTP_WHATSAPP_API_KEY: 'alpha$TOKEN"quote\'single', OTP_SMTP_PASS: String.raw`abc\nxyz\\tail`,
-    PAYSTACK_SECRET_KEY: '', PAYSTACK_PUBLIC_KEY: '', S3_ENDPOINT: '', S3_ACCESS_KEY: '', S3_SECRET_KEY: '',
-    S3_PORT: '443', S3_USE_SSL: 'true', S3_BUCKET: `ci-isolation-${mode}`,
+    PAYSTACK_SECRET_KEY: '', PAYSTACK_PUBLIC_KEY: '', R2_ENDPOINT: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '',
+    R2_BUCKET: `ci-isolation-${mode}`,
     PUBLIC_WEB_URL: 'https://ci.example.invalid', LAUNCH_TEST_PHONES: '',
   };
   const text = Object.entries(env).map(([key,value]) => `${key}='${value.replaceAll("'", "\\'")}'`).join('\n') + '\n';
@@ -132,7 +132,7 @@ assert.equal(process.env.RELEASE_SHA,revision); assert.equal(process.env.APP_ENV
 for (const key of ['WORKER_ENABLED','NOTIFICATIONS_ENABLED','OTP_ENABLED','PAYSTACK_MOCK']) assert.equal(process.env[key],'false');
 (async () => {
   const host = mode === 'production' ? 'www.monprofperso.com' : 'staging.monprofperso.com';
-  for (const route of ['/', '/admin/', '/espace/', '/connexion.html']) {
+  for (const route of ['/', '/admin/', '/espace/', '/connexion.html', '/telechargement']) {
     const response = await new Promise((resolve, reject) => {
       get(`http://${web}${route}`, {headers:{Host:host}, signal:AbortSignal.timeout(10000)}, resolve).on('error',reject);
     });

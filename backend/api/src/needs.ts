@@ -2,8 +2,8 @@ import { Router } from "express";
 import { pool } from "./db";
 import { ValidationError, optionalString, optionalNumber, optionalEnum, optionalPhone, requiredString, requiredEnum } from "./validate";
 import { currentUserId, normalizeAuthPhone, AuthError } from "./auth";
-import { putFile } from "./storage";
-import { courseEvent, requireOnlineEnabled, snapshotCommission, integer } from "./courseOperations";
+import { putFile, finalizeUploads } from "./storage";
+import { courseEvent, requireOnlineEnabled, snapshotCommission, integer, inTransaction } from "./courseOperations";
 import { validateConsentVersion } from "./consent";
 
 type ServeFile = (res: any, row: any) => Promise<void>;
@@ -337,7 +337,6 @@ export function registerNeedsRoutes(api: Router, deps: { consentVersion?: string
     let documentKey: string | null = null;
     let documentName: string | null = null;
     let documentMimeType: string | null = null;
-    let documentContent: Buffer | null = null;
     if (documentBase64) {
       documentName = optionalString(b, "documentFileName", { max: 200 }) ?? "document.pdf";
       documentMimeType = optionalString(b, "documentMimeType", { max: 100 }) ?? "application/pdf";
@@ -347,21 +346,24 @@ export function registerNeedsRoutes(api: Router, deps: { consentVersion?: string
       }
       if (buffer.length > 8_000_000) throw new ValidationError("documentBase64", "fichier trop volumineux (max 8 Mo)");
       documentKey = await putFile(buffer, documentMimeType, documentName, "needs/documents");
-      documentContent = documentKey ? null : buffer;
     }
 
-    const r = await pool.query(
+    const r = await inTransaction(async db => {
+      const inserted = await db.query(
       `INSERT INTO course_needs (
          user_id, child_id, subject, level, format, location, frequency, duration,
          availability_week, availability_weekend, availability_holidays, description, status,
-         document_key, document_name, document_mime_type, document_content, duration_minutes
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'submitted',$13,$14,$15,$16,$17)
+         document_key, document_name, document_mime_type, duration_minutes
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'submitted',$13,$14,$15,$16)
        RETURNING *`,
       [currentUserId(res), childId ?? null, subject, level, format, location ?? null,
         frequency ?? null, duration ?? null, availabilityWeek, availabilityWeekend,
         availabilityHolidays, description ?? null,
-        documentKey, documentName, documentMimeType, documentContent, durationMinutes],
-    );
+        documentKey, documentName, documentMimeType, durationMinutes],
+      );
+      await finalizeUploads(db, [documentKey]);
+      return inserted;
+    });
     const row = await loadNeed(r.rows[0].id);
     res.status(201).json(mapNeed(row));
   }));
@@ -369,16 +371,15 @@ export function registerNeedsRoutes(api: Router, deps: { consentVersion?: string
   // --- Document joint à un besoin (le parent propriétaire uniquement ; côté admin, voir registerAdminNeedsRoutes) ---
   api.get("/needs/:id/document", wrap(async (req, res) => {
     const r = await pool.query(
-      "SELECT document_key, document_name, document_mime_type, document_content FROM course_needs WHERE id=$1 AND user_id=$2",
+      "SELECT document_key, document_name, document_mime_type FROM course_needs WHERE id=$1 AND user_id=$2",
       [req.params.id, currentUserId(res)],
     );
     const row = r.rows[0];
-    if (!row || (!row.document_key && !row.document_content)) { res.status(404).json({ error: "not_found" }); return; }
+    if (!row?.document_key) { res.status(404).json({ error: "not_found" }); return; }
     await serveFile(res, {
       file_name: row.document_name,
       mime_type: row.document_mime_type,
       storage_key: row.document_key,
-      content: row.document_content,
     });
   }));
 
@@ -488,16 +489,15 @@ export function registerAdminNeedsRoutes(admin: Router, deps: { serveFile: Serve
   // --- Admin : document joint à un besoin ---
   admin.get("/needs/:id/document", wrap(async (req, res) => {
     const r = await pool.query(
-      "SELECT document_key, document_name, document_mime_type, document_content FROM course_needs WHERE id=$1",
+      "SELECT document_key, document_name, document_mime_type FROM course_needs WHERE id=$1",
       [req.params.id],
     );
     const row = r.rows[0];
-    if (!row || (!row.document_key && !row.document_content)) { res.status(404).json({ error: "not_found" }); return; }
+    if (!row?.document_key) { res.status(404).json({ error: "not_found" }); return; }
     await serveFile(res, {
       file_name: row.document_name,
       mime_type: row.document_mime_type,
       storage_key: row.document_key,
-      content: row.document_content,
     });
   }));
 

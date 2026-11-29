@@ -2,7 +2,7 @@
 
 API Node.js 24 / TypeScript / Express, consommée par le web, Android et iOS.
 PostgreSQL 16 conserve les données ; les fichiers utilisent S3 lorsqu’il est
-configuré, sinon un stockage BYTEA durable en base.
+Cloudflare R2 privé. PostgreSQL conserve les références et les métadonnées.
 
 Le périmètre proposé est celui des **cours individuels**, de leur planification
 à leur réalisation et au règlement financier. `GET /api/capabilities` fournit
@@ -43,8 +43,10 @@ Ces numéros ne sont pas des accès de production.
 | PostgreSQL | `127.0.0.1:5544` |
 | Adminer | `http://localhost:8098` |
 
-Sans `S3_ENDPOINT`, les uploads restent en base. Pour MinIO local, lancer le
-profil `local-minio` et définir `S3_ENDPOINT=minio` dans `.env`.
+Configurer `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` et
+`R2_SECRET_ACCESS_KEY` pour les pièces jointes. Le développeur peut utiliser
+un bucket R2 de développement. Un envoi échoue avec `storage_unavailable`
+si R2 est indisponible. Voir la [migration R2](../docs/PRODUCTION-OPERATIONS.md#passage-à-cloudflare-r2).
 Le client S3 utilise la région `auto` pour les endpoints Cloudflare R2 et
 `us-east-1` par défaut pour les autres. Renseigner `S3_REGION` si le serveur
 S3 est configuré pour une autre région.

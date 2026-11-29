@@ -14,6 +14,7 @@ const { pool } = require("../dist/db.js");
 const { signJwt } = require("../dist/auth.js");
 const courseApi = require("../dist/courseLifecycle.js");
 const { courseParty } = require("../dist/courseOperations.js");
+const { putObject } = require("../dist/storage.js");
 const finance = require("../dist/finance.js");
 const payments = require("../dist/payments.js");
 const { api } = require("../dist/routes.js");
@@ -160,8 +161,10 @@ test("documents légaux : révisions conservées, accès admin et invalidation a
   const slug = "legal-test-" + key();
   const firstPdf = Buffer.from("%PDF-1.4\nPremier document test\n%%EOF");
   const nextPdf = Buffer.from("%PDF-1.4\nDocument révisé test\n%%EOF");
-  const original = (await pool.query(`INSERT INTO legal_documents(slug,title,version,file_name,mime_type,size_bytes,content)
-    VALUES($1,'Document test','test-v1','fixture.pdf','application/pdf',$2,$3) RETURNING revision_id`, [slug,firstPdf.length,firstPdf])).rows[0];
+  const objectKey = `legal/${slug}.pdf`;
+  await putObject(objectKey, firstPdf, "application/pdf");
+  const original = (await pool.query(`INSERT INTO legal_documents(slug,title,version,file_name,mime_type,size_bytes,storage_key)
+    VALUES($1,'Document test','test-v1','fixture.pdf','application/pdf',$2,$3) RETURNING revision_id`, [slug,firstPdf.length,objectKey])).rows[0];
   try {
     assert.equal((await http("PUT", `/admin/legal/${slug}`, actors.parent, { title: "Refusé" })).status, 403);
     assert.equal((await http("PUT", `/admin/legal/${slug}`, actors.admin, { contentBase64: "" })).status, 400);

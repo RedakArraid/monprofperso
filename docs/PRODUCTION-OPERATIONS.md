@@ -141,7 +141,36 @@ les environnements concernés.
 
 ## 4. Sauvegarde chiffrée et cohérente
 
-Créer explicitement un dépôt restic sur un stockage externe au disque/VPS
+## Passage à Cloudflare R2
+
+Chaque environnement utilise son propre bucket privé. Renseigner `R2_ENDPOINT`
+avec l’URL HTTPS de l’API S3 de Cloudflare, `R2_BUCKET`, `R2_ACCESS_KEY_ID` et
+`R2_SECRET_ACCESS_KEY` dans le fichier d’environnement de l’API.
+
+Pour une base existante, appliquer d’abord les migrations de la livraison
+précédente jusqu’à `1700000040000`, puis faire une sauvegarde vérifiée et
+suspendre les écritures. Avec le code de la nouvelle livraison compilé et
+connecté à cette base, exécuter les commandes suivantes avant de démarrer
+l’API de la nouvelle révision.
+
+```bash
+node dist/migrateDocuments.js --inventory
+node dist/migrateDocuments.js --copy-to-r2
+node dist/migrateDocuments.js --inventory
+```
+
+Si des clés référencent un autre bucket S3, renseigner temporairement
+`LEGACY_S3_ENDPOINT` (URL complète), `LEGACY_S3_BUCKET`,
+`LEGACY_S3_ACCESS_KEY`, `LEGACY_S3_SECRET_KEY` et éventuellement
+`LEGACY_S3_REGION`. L’outil copie les objets en conservant leur clé, vérifie
+les sommes SHA-256 et conserve les identifiants des révisions légales.
+Pour un bucket R2 déjà utilisé, laisser ces variables vides.
+L’inventaire final doit indiquer zéro contenu binaire inline pour chaque source.
+La migration suivante refuse de supprimer les colonnes si un contenu y subsiste.
+
+## Dépôt de sauvegarde
+
+Créer explicitement un dépôt restic chiffré sur un bucket Cloudflare R2
 primaire. Conserver son mot de passe dans le fichier privé configuré et en
 prévoir une récupération indépendante du serveur. Le script n’initialise pas
 silencieusement un nouveau dépôt en cas de mauvaise configuration.
@@ -164,7 +193,7 @@ Le déroulement est le suivant :
 2. `pg_dump -Fc --snapshot=...` lit exactement cet état, puis signale sa fin.
 3. L’exporteur lit, dans le même snapshot, les clés des ressources, documents
    légaux actuels et historiques, besoins et pièces de candidature. Il copie
-   tous les objets référencés ; les contenus BYTEA sont déjà dans le dump.
+   tous les objets R2 référencés par la base.
 4. Le manifeste contient SHA256 et taille de chaque objet. `release.json`
    contient le SHA256 du dump, l’inventaire des migrations, les comptes de lignes
    et les révisions connues. Un objet absent ou un checksum incorrect bloque.

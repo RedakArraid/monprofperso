@@ -138,7 +138,7 @@ table_two([
     ("Application iOS", "Swift + SwiftUI, 37 écrans, build OK, lancée sur simulateur"),
     ("Backend commun", "Node.js / TypeScript + Express + PostgreSQL (Docker Compose)"),
     ("API partagée", "Mêmes endpoints & modèles consommés par les 2 apps"),
-    ("Identité", "Marque « Mon Prof Perso », identifiant ci.monprofperso.app"),
+    ("Identité", "Marque « Mon Prof Perso », identifiant com.monprofperso.app"),
 ], headers=("Composant", "Détail"))
 
 h("Design system fidèle", 14)

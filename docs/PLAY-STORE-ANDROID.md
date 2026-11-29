@@ -3,8 +3,8 @@
 Guide **prêt à copier-coller** pour la Play Console.  
 Remplis les champs marqués **⟨…⟩** après immatriculation CEPICI / validation juridique.
 
-> **État app (2026-06)** : `ci.monprofperso.app`, v1.0 (code 1), API prod  
-> `https://api.monprofperso.com`, site `https://www.monprofperso.com`.
+L’application Android utilise `com.monprofperso.app`. Le site distribue l’APK
+universel à l’adresse `https://www.monprofperso.com/telechargement`.
 
 ---
 
@@ -26,12 +26,12 @@ Remplis les champs marqués **⟨…⟩** après immatriculation CEPICI / valida
 
 | Champ Play Console | Valeur |
 |--------------------|--------|
-| **Nom du package** | `ci.monprofperso.app` |
-| **VersionName** | `1.0.1` |
-| **VersionCode** | `2` *(incrémenter à chaque upload)* |
+| **Nom du package** | `com.monprofperso.app` |
+| **VersionName** | `1.1.0` |
+| **VersionCode** | `3` *(incrémenter à chaque upload)* |
 | **minSdk** | 24 *(Android 7.0+)* |
-| **targetSdk** | 35 *(Android 15 — exigence Play Console)* |
-| **compileSdk** | 35 |
+| **targetSdk** | 36 |
+| **compileSdk** | 36 |
 | **Langue par défaut de la fiche** | **Français (France)** ou **Français** |
 | **Pays de distribution** | **Côte d'Ivoire** (+ pays CEDEAO si souhaité) |
 | **Format de publication** | **Android App Bundle (AAB)** — obligatoire |
@@ -55,6 +55,24 @@ https://api.monprofperso.com/
 ```
 
 *(Définie dans `android/.../MonProfPersoApi.kt` → `ApiConfig.BASE_URL`)*
+
+### APK distribué par le site
+
+Après traitement de l’AAB, récupérer l’APK universel signé par Play App Signing
+dans l’explorateur d’app bundles de Google Play. Pour conserver la compatibilité
+des mises à jour, utiliser cette signature sur les deux canaux.
+
+```bash
+cd backend/api
+npm run build
+# Renseigner R2_* et PLAY_SIGNING_SHA256 dans l’environnement.
+# apksigner et aapt proviennent des Android SDK Build Tools.
+node dist/publishAndroid.js /chemin/vers/mon-prof-perso-universel.apk
+```
+
+Le script vérifie le package, le certificat et le SHA-256 après écriture dans
+R2. La page `/telechargement` affiche la version active et sa somme SHA-256.
+Activer `ANDROID_PLAY_PUBLISHED=true` quand la fiche Google Play est publique.
 
 ---
 
@@ -301,7 +319,7 @@ Réponses indicatives pour une app **Éducation / mise en relation** :
 | Caméra / micro | **Non** | Visio : UI maquette *(préciser si activé plus tard)* |
 | Notifications | **Non** *(push FCM pas encore)* | — |
 
-**FileProvider** : partage PDF in-app (`ci.monprofperso.app.fileprovider`) — usage interne, pas à déclarer séparément.
+**FileProvider** : partage PDF in-app (`com.monprofperso.app.fileprovider`) — usage interne, pas à déclarer séparément.
 
 ---
 
@@ -369,7 +387,7 @@ Voir `docs/legal/MENTIONS-LEGALES.md`, `docs/COMPLIANCE.md`, `docs/BUDGET-LANCEM
 ## 15. Récapitulatif — ordre de publication
 
 1. Créer compte Play Console (25 USD)  
-2. Créer l'application → package `ci.monprofperso.app`  
+2. Créer l’application et téléverser l’AAB du package `com.monprofperso.app`.
 3. Remplir **Fiche Play Store** (sections 3–6)  
 4. Téléverser **AAB** + notes de version (section 13)  
 5. **Sécurité des données** (section 10)  

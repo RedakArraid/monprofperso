@@ -60,7 +60,7 @@ Routeur principal sous `/api`, Express 4, `pg` et PostgreSQL 16.
 | `account.ts`, `consent.ts` | Export, consentement versionné, suppression et retrait des fichiers |
 | `production.ts` | Capacités, informations publiées, préparation et contrôle de l’ouverture |
 | `jobs.ts`, `notifications.ts` | Réconciliation, rappels, notifications transactionnelles et tâches différées |
-| `storage.ts` | Stockage S3 compatible ou contenu BYTEA conservé en base |
+| `storage.ts` | Stockage privé Cloudflare R2 |
 
 Les erreurs de validation ou de métier renvoient un code HTTP et un corps
 `{error, message?, field?}` ; les données de contexte peuvent compléter ce corps
@@ -178,10 +178,9 @@ Les tests n’envoient pas de messages réels.
 
 ### Stockage et migrations
 
-Avec `S3_ENDPOINT`, les fichiers sont conservés dans un stockage S3 compatible
-(MinIO local optionnel, ou service configuré). Sans ce stockage, ou en cas d’échec
-d’upload, l’appelant conserve le contenu BYTEA en base. Les sauvegardes doivent
-couvrir la base et les objets référencés.
+Les fichiers sont conservés dans un bucket privé Cloudflare R2. PostgreSQL
+conserve leurs références. Les sauvegardes chiffrées de la base et des objets
+référencés utilisent un dépôt restic sur R2.
 
 Les migrations SQL sont suivies dans `pgmigrations` et appliquées au démarrage
 par `node-pg-migrate` ; une erreur empêche l’écoute HTTP. Les données de
@@ -219,8 +218,8 @@ signatures et validations documentées dans les README des applications.
 ## Développement et validation
 
 Lire `backend/README.md` pour initialiser `.env`, PostgreSQL et l’API locale.
-Ports par défaut : API 8099, site 8095, PostgreSQL 5544, Adminer 8098 ; MinIO
-optionnel 9002/9003. Les identifiants réels sont fournis par des fichiers
+Ports par défaut : API 8099, site 8095, PostgreSQL 5544 et Adminer 8098.
+Les identifiants réels sont fournis par des fichiers
 d’environnement non versionnés ou des secrets de CI, pas par le dépôt.
 
 - API : `npm ci`, `npm run build`, `npm run test:unit` dans `backend/api/`.

@@ -20,6 +20,7 @@ process.env.LAUNCH_TEST_PHONES = '';
 const require = createRequire(import.meta.url);
 const { Client } = require('pg');
 const express = require('express');
+const { putObject, getObject } = require('../dist/storage.js');
 const { pool } = require('../dist/db.js');
 const { applyMigrations } = require('../dist/migrations.js');
 const { optionalAuth, signJwt } = require('../dist/auth.js');
@@ -141,18 +142,22 @@ test('preuves de recette : même SHA ne suffit pas après une modification de co
 });
 
 test('consentement : fichier révisé sans changement de version, ancien accord refusé, archive consultable', async () => {
-  await pool.query("UPDATE legal_documents SET version='2026-10',content=$1,mime_type='application/pdf' WHERE slug IN ('cgu','confidentialite')",[Buffer.from('%PDF-1.4\nInitial')]);
+  const firstKey = `legal/${databaseName}-1.pdf`;
+  const secondKey = `legal/${databaseName}-2.pdf`;
+  await putObject(firstKey,Buffer.from('%PDF-1.4\nInitial'),'application/pdf');
+  await putObject(secondKey,Buffer.from('%PDF-1.4\nNouvelle rédaction'),'application/pdf');
+  await pool.query("UPDATE legal_documents SET version='2026-10',storage_key=$1,mime_type='application/pdf' WHERE slug IN ('cgu','confidentialite')",[firstKey]);
   const first = await currentLegalConsent(); const owner = await user();
   process.env.NODE_ENV = 'production';
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:first.version})).body.accepted,true);
   const original = (await pool.query("SELECT revision_id FROM legal_documents WHERE slug='cgu'")).rows[0].revision_id;
-  await pool.query("UPDATE legal_documents SET content=$1 WHERE slug='cgu'",[Buffer.from('%PDF-1.4\nNouvelle rédaction')]);
+  await pool.query("UPDATE legal_documents SET storage_key=$1 WHERE slug='cgu'",[secondKey]);
   const second = await currentLegalConsent(); assert.notEqual(second.version,first.version);
   await assert.rejects(validateConsentVersion(first.version),{code:'consent_version_changed'});
   assert.equal((await request('/api/account/consent',owner,undefined,'GET')).body.accepted,false);
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:first.version})).status,409);
-  const archived = (await pool.query("SELECT content FROM legal_document_versions WHERE slug='cgu' AND revision_id=$1",[original])).rows[0];
-  assert.equal(archived.content.toString(),'%PDF-1.4\nInitial');
+  const archived = (await pool.query("SELECT storage_key FROM legal_document_versions WHERE slug='cgu' AND revision_id=$1",[original])).rows[0];
+  assert.equal(await (await getObject(archived.storage_key)).Body.transformToString(),'%PDF-1.4\nInitial');
   assert.equal((await request('/api/account/consent',owner,{consent:true,consentVersion:second.version})).body.accepted,true);
   const receipts = (await pool.query('SELECT consent_version,legal_revisions FROM account_consent_receipts WHERE user_id=$1 ORDER BY id',[owner.id])).rows;
   assert.deepEqual(receipts.map(row=>row.consent_version),[first.version,second.version]);

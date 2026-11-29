@@ -4,7 +4,7 @@ import { AuthError } from "./auth";
 
 export async function currentLegalConsent() {
   const documents = (await pool.query(`SELECT slug,title,version,revision_id,
-    (content IS NOT NULL OR storage_key IS NOT NULL) AS published FROM legal_documents
+    (storage_key IS NOT NULL) AS published FROM legal_documents
     WHERE slug IN ('cgu','confidentialite') ORDER BY slug`)).rows;
   const identity = documents.map((row: any) => [row.slug, row.version, row.revision_id]);
   const digest = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 24);
