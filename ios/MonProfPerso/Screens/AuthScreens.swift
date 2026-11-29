@@ -133,7 +133,7 @@ struct SignupScreen: View {
                     signupActions
                 }.padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 24)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
         }
         .task { await loadConsentVersion() }
         .environment(\.openURL, OpenURLAction { url in
@@ -171,7 +171,7 @@ struct SignupScreen: View {
                         }
                     }
                 }
-            }.disabled(!canSubmit)
+            }.disabled(!canSubmit).accessibilityIdentifier("signup-submit")
             Button("Déjà un compte ? Se connecter") { router.go(.login) }
                 .font(AkFont.bold(13)).foregroundColor(Ak.green)
         }
@@ -247,7 +247,7 @@ struct LoginScreen: View {
                     #endif
                 }.padding(.horizontal, 26).padding(.top, 30)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             Button("Nouveau sur Mon Prof Perso ? Créer un compte") { router.go(.signup) }
                 .font(AkFont.bold(13)).foregroundColor(Ak.green).padding(.bottom, 20)
         }
@@ -275,6 +275,7 @@ private struct AuthPhoneField: View {
     @EnvironmentObject private var router: Router
     @State private var choosingCountry = false
     @State private var query = ""
+    @FocusState private var phoneFocused: Bool
 
     var body: some View {
         let countries = router.authPhoneCountries
@@ -286,6 +287,7 @@ private struct AuthPhoneField: View {
                 .accessibilityHidden(true)
             HStack(spacing: 10) {
                 Button {
+                    phoneFocused = false
                     query = ""
                     choosingCountry = true
                 } label: {
@@ -310,11 +312,24 @@ private struct AuthPhoneField: View {
 
                 TextField(selected.code == "CI" ? "07 00 00 00 00" : "Numéro local", text: $router.authPhone)
                     .keyboardType(.phonePad)
+                    .focused($phoneFocused)
                     .textContentType(.telephoneNumber)
                     .font(AkFont.medium(14.5)).foregroundColor(Ak.ink)
                     .frame(minHeight: 44)
                     .accessibilityLabel("Numéro de téléphone")
                     .accessibilityIdentifier("auth-phone-number")
+
+                if phoneFocused {
+                    Button {
+                        phoneFocused = false
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .foregroundStyle(Ak.green)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fermer le clavier")
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 7)
             .background(.white)
