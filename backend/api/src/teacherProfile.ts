@@ -1,6 +1,7 @@
 import type { Router } from "express";
+import type { PoolClient } from "pg";
 import { pool } from "./db";
-import { putFile } from "./storage";
+import { putFile, finalizeUploads } from "./storage";
 import {
   ValidationError,
   optionalString,
@@ -29,25 +30,22 @@ async function storeUpload(
   prefix: string,
 ) {
   if (!contentBase64) {
-    return { storageKey: null as string | null, content: null as Buffer | null };
+    return { storageKey: null as string | null };
   }
   const buffer = Buffer.from(contentBase64, "base64");
   if (buffer.length > 8_000_000) throw new ValidationError("file", "fichier trop volumineux (max 8 Mo)");
   const storageKey = await putFile(buffer, mimeType, fileName, prefix);
-  return { storageKey, content: storageKey ? null : buffer };
+  return { storageKey };
 }
 
 function hasFile(row: any, prefix: string) {
-  return Boolean(row?.[`${prefix}_storage_key`] || row?.[`${prefix}_content`]);
+  return Boolean(row?.[`${prefix}_storage_key`]);
 }
 
 export function computeProfileCompletion(teacher: any, app: any | null) {
   const checks: { key: string; ok: boolean }[] = [
     { key: "location", ok: Boolean(teacher.location?.trim()) },
-    { key: "price", ok: Number(teacher.price_per_hour) > 0 },
-    { key: "experience", ok: Boolean(teacher.experience?.trim()) },
     { key: "programs", ok: Array.isArray(teacher.programs) && teacher.programs.length > 0 },
-    { key: "formats", ok: Array.isArray(teacher.formats) && teacher.formats.length > 0 },
     { key: "subjects", ok: Boolean(teacher.subjects?.trim()) },
     { key: "levels", ok: Array.isArray(teacher.levels) && teacher.levels.length > 0 },
     { key: "id_card", ok: app ? hasFile(app, "id_card") : false },
@@ -63,17 +61,15 @@ export function computeProfileCompletion(teacher: any, app: any | null) {
   };
 }
 
-async function loadTeacherBundle(teacherId: number) {
-  const t = (await pool.query("SELECT * FROM teachers WHERE id=$1", [teacherId])).rows[0];
+async function loadTeacherBundle(teacherId: number, db: Pick<PoolClient, "query"> = pool) {
+  const t = (await db.query("SELECT * FROM teachers WHERE id=$1", [teacherId])).rows[0];
   if (!t) return null;
-  const app = (await pool.query(
+  const app = (await db.query(
     `SELECT * FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1`,
     [teacherId],
   )).rows[0] ?? null;
-  const user = app?.user_id
-    ? (await pool.query("SELECT email FROM users WHERE id=$1", [app.user_id])).rows[0]
-    : null;
-  return { teacher: t, app, email: user?.email ?? null };
+  // L'adresse de contact appartient au dossier, pas à une colonne users.email.
+  return { teacher: t, app, email: app?.email ?? null };
 }
 
 function profilePayload(teacher: any, app: any | null, email: string | null) {
@@ -98,33 +94,35 @@ function profilePayload(teacher: any, app: any | null, email: string | null) {
 }
 
 async function upsertApplicationDocs(
-  teacherId: number,
+  client: PoolClient,
+  teacher: any,
   userId: number,
-  teacherName: string,
-  teacherSubjects: string,
-  teacherLevels: string[],
   files: {
     idCard?: Awaited<ReturnType<typeof storeUpload>> & { fileName?: string; mime?: string };
     diploma?: Awaited<ReturnType<typeof storeUpload>> & { fileName?: string; mime?: string };
     photo?: Awaited<ReturnType<typeof storeUpload>> & { fileName?: string; mime?: string };
   },
 ) {
-  const existing = (await pool.query(
-    "SELECT id FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1",
+  const teacherId = teacher.id;
+  const existing = (await client.query(
+    `SELECT id,id_card_storage_key,diploma_storage_key,photo_storage_key
+       FROM teacher_applications WHERE teacher_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
     [teacherId],
   )).rows[0];
 
   const sets: string[] = [];
   const vals: any[] = [];
   let i = 1;
+  const replaced: string[] = [];
 
   const addFile = (prefix: string, file: typeof files.idCard, defaultName: string, defaultMime: string) => {
-    if (!file?.storageKey && !file?.content) return;
+    if (!file?.storageKey) return;
+    if (existing?.[`${prefix}_storage_key`]) replaced.push(existing[`${prefix}_storage_key`]);
     sets.push(
       `${prefix}_file_name=$${i++}`, `${prefix}_mime_type=$${i++}`,
-      `${prefix}_storage_key=$${i++}`, `${prefix}_content=$${i++}`,
+      `${prefix}_storage_key=$${i++}`,
     );
-    vals.push(file.fileName ?? defaultName, file.mime ?? defaultMime, file.storageKey, file.content);
+    vals.push(file.fileName ?? defaultName, file.mime ?? defaultMime, file.storageKey);
   };
   addFile("id_card", files.idCard, "cni.pdf", "application/pdf");
   addFile("diploma", files.diploma, "diplome.pdf", "application/pdf");
@@ -133,31 +131,35 @@ async function upsertApplicationDocs(
   if (!sets.length) return;
 
   if (existing) {
-    await pool.query(
+    await client.query(
       `UPDATE teacher_applications SET ${sets.join(", ")} WHERE id=$${i}`,
       [...vals, existing.id],
+    );
+    if (replaced.length) await client.query(
+      `INSERT INTO storage_deletion_queue(storage_key)
+       SELECT unnest($1::text[]) ON CONFLICT(storage_key) DO NOTHING`, [replaced],
     );
     return;
   }
 
-  await pool.query(
+  await client.query(
     `INSERT INTO teacher_applications (
        full_name, phone, subjects, location, levels, formats, programs, status,
        teacher_id, user_id, consent_at,
-       id_card_file_name, id_card_mime_type, id_card_storage_key, id_card_content,
-       diploma_file_name, diploma_mime_type, diploma_storage_key, diploma_content,
-       photo_file_name, photo_mime_type, photo_storage_key, photo_content
+       id_card_file_name, id_card_mime_type, id_card_storage_key,
+       diploma_file_name, diploma_mime_type, diploma_storage_key,
+       photo_file_name, photo_mime_type, photo_storage_key
      )
      SELECT $1, u.phone, $2, $3, $4, $5, $6, 'approved', $7, $8, now(),
-            $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19
+            $9, $10, $11, $12, $13, $14, $15, $16, $17
        FROM users u WHERE u.id=$8`,
     [
-      teacherName, teacherSubjects, "Abidjan", teacherLevels,
-      ["home", "online"], ["standard"],
+      teacher.name, teacher.subjects, teacher.location, teacher.levels ?? [],
+      teacher.formats ?? ["home", "online"], teacher.programs ?? ["standard"],
       teacherId, userId,
-      files.idCard?.fileName ?? null, files.idCard?.mime ?? null, files.idCard?.storageKey ?? null, files.idCard?.content ?? null,
-      files.diploma?.fileName ?? null, files.diploma?.mime ?? null, files.diploma?.storageKey ?? null, files.diploma?.content ?? null,
-      files.photo?.fileName ?? null, files.photo?.mime ?? null, files.photo?.storageKey ?? null, files.photo?.content ?? null,
+      files.idCard?.fileName ?? null, files.idCard?.mime ?? null, files.idCard?.storageKey ?? null,
+      files.diploma?.fileName ?? null, files.diploma?.mime ?? null, files.diploma?.storageKey ?? null,
+      files.photo?.fileName ?? null, files.photo?.mime ?? null, files.photo?.storageKey ?? null,
     ],
   );
 }
@@ -227,25 +229,38 @@ export function registerTeacherProfileRoutes(api: Router, deps: Deps) {
       "applications/photos",
     );
 
-    if (fields.length) {
-      vals.push(teacherId);
-      await pool.query(`UPDATE teachers SET ${fields.join(", ")} WHERE id=$${n}`, vals);
-    }
-
-    await upsertApplicationDocs(teacherId, userId, bundle.teacher.name, bundle.teacher.subjects, bundle.teacher.levels ?? [], {
-      idCard: idCard.storageKey || idCard.content
+    const files = {
+      idCard: idCard.storageKey
         ? { ...idCard, fileName: optionalString(b, "idCardFileName", { max: 200 }) ?? "cni.pdf", mime: optionalString(b, "idCardMimeType", { max: 100 }) ?? "application/pdf" }
         : undefined,
-      diploma: diploma.storageKey || diploma.content
+      diploma: diploma.storageKey
         ? { ...diploma, fileName: optionalString(b, "diplomaFileName", { max: 200 }) ?? "diplome.pdf", mime: optionalString(b, "diplomaMimeType", { max: 100 }) ?? "application/pdf" }
         : undefined,
-      photo: photo.storageKey || photo.content
+      photo: photo.storageKey
         ? { ...photo, fileName: optionalString(b, "photoFileName", { max: 200 }) ?? "photo.jpg", mime: optionalString(b, "photoMimeType", { max: 100 }) ?? "image/jpeg" }
         : undefined,
-    });
-
-    const updated = await loadTeacherBundle(teacherId);
-    if (!updated) { res.status(404).json({ error: "not_found" }); return; }
-    res.json(profilePayload(updated.teacher, updated.app, updated.email));
+    };
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Sérialise aussi les premiers dépôts concurrents, sans dossier existant.
+      await client.query("SELECT id FROM teachers WHERE id=$1 FOR UPDATE", [teacherId]);
+      if (fields.length) {
+        await client.query(`UPDATE teachers SET ${fields.join(", ")} WHERE id=$${n}`, [...vals, teacherId]);
+      }
+      const teacher = (await client.query("SELECT * FROM teachers WHERE id=$1", [teacherId])).rows[0];
+      if (!teacher) throw new Error("teacher_not_found");
+      await upsertApplicationDocs(client, teacher, userId, files);
+      await finalizeUploads(client, [idCard.storageKey, diploma.storageKey, photo.storageKey]);
+      const updated = await loadTeacherBundle(teacherId, client);
+      if (!updated) throw new Error("teacher_not_found");
+      await client.query("COMMIT");
+      res.json(profilePayload(updated.teacher, updated.app, updated.email));
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }));
 }

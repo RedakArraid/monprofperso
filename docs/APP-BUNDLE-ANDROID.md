@@ -12,7 +12,7 @@ Complète `docs/PLAY-STORE-ANDROID.md` (fiche store, Data safety, etc.).
 | **Format** | Android App Bundle (`.aab`) — **obligatoire** sur Play Store |
 | **Nom du fichier généré** | `app-release.aab` |
 | **Chemin local** | `android/app/build/outputs/bundle/release/app-release.aab` |
-| **Package** | `ci.monprofperso.app` |
+| **Package** | `com.monprofperso.app` |
 | **Version actuelle** | `1.0.1` (versionCode **2**) |
 
 ---
@@ -104,7 +104,7 @@ Lors de **Créer une version** → **App bundles** :
 | Champ | Valeur / action |
 |-------|-----------------|
 | **Fichier à téléverser** | `app-release.aab` |
-| **Nom du package** | `ci.monprofperso.app` *(auto-détecté)* |
+| **Nom du package** | `com.monprofperso.app` *(auto-détecté)* |
 | **versionCode** | `2` *(incrémenter à chaque nouvelle version)* |
 | **versionName** | `1.0.1` |
 | **targetSdk** | **35** *(Android 15 — exigence Play Console 2025)* |

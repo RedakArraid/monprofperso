@@ -1,4 +1,11 @@
-# Hébergement, Mon Prof Perso — recommandations
+# Hébergement, étude de juin 2026
+
+Ce document conserve l’étude initiale de l’hébergement. Le [guide
+d’exploitation](PRODUCTION-OPERATIONS.md) décrit les procédures et contrôles de
+déploiement actuels. Les configurations `backend/docker-compose.prod.yml` et
+`backend/docker-compose.staging.yml` définissent les services. Le stockage
+objet utilise une API compatible S3 via le SDK AWS. Les emplacements et
+prestataires réels sont à vérifier dans la configuration de chaque environnement.
 
 Guide technique pour héberger la plateforme complète (API, base, fichiers, vitrine,
 admin) en **Côte d'Ivoire**, conforme à la Loi N°2013-450 et aux mentions légales

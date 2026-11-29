@@ -1,16 +1,29 @@
 name: MonProfPerso
+configs:
+  Debug: debug
+  Staging: release
+  Release: release
 options:
-  bundleIdPrefix: ci.monprofperso
+  bundleIdPrefix: com.monprofperso
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
 
 settings:
   base:
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    ALWAYS_SEARCH_USER_PATHS: NO
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "3"
     DEVELOPMENT_TEAM: ""
     SWIFT_VERSION: "5.9"
+  configs:
+    Debug:
+      API_BASE_URL: "http://localhost:8099"
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+    Staging:
+      API_BASE_URL: "https://staging-api.monprofperso.com"
+    Release:
+      API_BASE_URL: "https://api.monprofperso.com"
 
 targets:
   MonProfPerso:
@@ -22,7 +35,50 @@ targets:
       base:
         INFOPLIST_FILE: MonProfPerso/App/Info.plist
         PRODUCT_NAME: MonProfPerso
-        PRODUCT_BUNDLE_IDENTIFIER: ci.monprofperso.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
+          PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app.dev
+        Staging:
+          PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app.staging
+  MonProfPersoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: MonProfPerso
+    settings:
+      base:
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        PRODUCT_NAME: MonProfPersoTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.monprofperso.app.tests
+
+schemes:
+  MonProfPerso:
+    build:
+      targets:
+        MonProfPerso: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MonProfPersoTests
+    archive:
+      config: Release
+  MonProfPerso-Staging:
+    build:
+      targets:
+        MonProfPerso: all
+    run:
+      config: Staging
+    archive:
+      config: Staging

@@ -5,6 +5,11 @@ Notes d'ingénierie tirées des documents officiels rangés dans `docs/legal/`.
 avant mise en production. Objectif : que l'architecture technique anticipe les
 obligations légales ivoiriennes plutôt que de les découvrir en prod.
 
+Les notes sur les prestataires et le pays d’hébergement reflètent les
+hypothèses initiales. Se référer à [la checklist de
+publication](SECURITY-RELEASE.md) pour les contrôles à vérifier sur la
+configuration effective.
+
 ## Documents de référence (`docs/legal/`)
 - **CEPICI, `CEPICI-creation-entreprise-SAS.pdf`** : liste des pièces et frais
   pour créer la société (personne morale, SAS au capital < 10 000 000 FCFA). Volet
@@ -23,7 +28,8 @@ L'application traite des **données à caractère personnel**, dont certaines de
 - `users` (nom, téléphone, rôle), `courses`/`bookings` (élève, créneau, lieu),
 - `progress_subjects` (résultats scolaires → données sur des mineurs),
 - `transactions`, `payment_accounts` (Mobile Money → données financières),
-- `resources` + fichiers (stockés sur **MinIO/S3**, cf. `api/src/storage.ts`).
+- `resources` et fichiers, conservés dans le stockage compatible S3 configuré
+  ou en base (`backend/api/src/storage.ts`).
 
 L'exploitant est **responsable de traitement** au sens de la loi 2013-450 ;
 l'ARTCI est l'autorité de contrôle.
@@ -63,8 +69,9 @@ La loi encadre le **transfert de données hors de l'espace CEDEAO**.
   dépendance externe ; repli navigateur si le rendu échoue). Idem depuis l'écran
   utilisateur « Documents légaux ».
   *(Tant qu'aucun PDF n'est téléversé via l'espace admin, le lien renvoie un 404.)*
-- **Reste** : versionner via `CONSENT_VERSION` (`api/src/routes.ts`) pour
-  re-solliciter à chaque révision.
+- Le serveur associe le consentement à la version effective des documents
+  publiés et en conserve un reçu. Une révision impose une nouvelle acceptation.
+  Une demande publique de devis conserve son propre reçu lié au formulaire.
 
 ### 3. Déclaration / autorisation des traitements auprès de l'ARTCI
 - Recenser les **traitements** (authentification, réservation, paiement, suivi
@@ -73,8 +80,8 @@ La loi encadre le **transfert de données hors de l'espace CEDEAO**.
 - À tenir à jour dans un **registre des traitements** (peut vivre ici, en `docs/`).
 
 ### 4. Droits des personnes & sécurité
-- **Droits** : accès, rectification, suppression → prévoir des endpoints/process
-  (p. ex. export et suppression du compte et des données liées).
+- L’export et la demande de suppression sont disponibles dans les paramètres
+  du compte après vérification récente de l’identité.
 - **Sécurité** (déjà partiellement en place) : JWT signé, secrets en `.env`,
   scoping par utilisateur. À renforcer en prod : HTTPS, chiffrement au repos
   (Postgres + bucket), durées de conservation, journalisation des accès.
