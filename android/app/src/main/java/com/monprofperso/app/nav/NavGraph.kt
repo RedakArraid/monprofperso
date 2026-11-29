@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.monprofperso.app.data.AppState
 import com.monprofperso.app.ui.screens.*
 
 /** Toutes les destinations de l'app (37 écrans de la maquette). */
@@ -117,12 +118,27 @@ fun MonProfPersoNavGraph() {
         composable(Routes.CourseRequests) { ProductionRequestsScreen(actions) }
         composable(Routes.Earnings) { ProductionEarningsScreen(actions) }
 
-        composable(Routes.SubscriptionPlans) { UnavailableFeatureScreen(actions, "Abonnements") }
-        composable(Routes.SubscriptionActivation) { UnavailableFeatureScreen(actions, "Abonnements") }
-        composable(Routes.MySubscription) { UnavailableFeatureScreen(actions, "Abonnements") }
+        composable(Routes.SubscriptionPlans) {
+            if (AppState.featureEnabled("subscriptions")) CommerceScreen(actions, groups = false)
+            else UnavailableFeatureScreen(actions, "Abonnements")
+        }
+        composable(Routes.SubscriptionActivation) {
+            if (AppState.featureEnabled("subscriptions")) CommerceScreen(actions, groups = false)
+            else UnavailableFeatureScreen(actions, "Abonnements")
+        }
+        composable(Routes.MySubscription) {
+            if (AppState.featureEnabled("subscriptions")) CommerceScreen(actions, groups = false)
+            else UnavailableFeatureScreen(actions, "Abonnements")
+        }
 
-        composable(Routes.GroupCourses) { UnavailableFeatureScreen(actions, "Cours en groupe") }
-        composable(Routes.GroupDetail) { UnavailableFeatureScreen(actions, "Cours en groupe") }
+        composable(Routes.GroupCourses) {
+            if (AppState.featureEnabled("groups")) CommerceScreen(actions, groups = true)
+            else UnavailableFeatureScreen(actions, "Cours en groupe")
+        }
+        composable(Routes.GroupDetail) {
+            if (AppState.featureEnabled("groups")) CommerceScreen(actions, groups = true)
+            else UnavailableFeatureScreen(actions, "Cours en groupe")
+        }
         composable(Routes.Agenda) { MyCoursesScreen(actions) }
 
         composable(Routes.BecomeTeacher) { BecomeTeacherScreen(actions) }
@@ -138,7 +154,10 @@ fun MonProfPersoNavGraph() {
 
         composable(Routes.HelpFaq) { ProductionSupportScreen(actions) }
         composable(Routes.Settings) { PrivacySettingsScreen(actions) }
-        composable(Routes.Referral) { UnavailableFeatureScreen(actions, "Parrainage") }
+        composable(Routes.Referral) {
+            if (AppState.featureEnabled("referrals")) ReferralScreen(actions)
+            else UnavailableFeatureScreen(actions, "Parrainage")
+        }
         composable(Routes.EmptyState) { EmptyStateScreen(actions) }
 
         composable(Routes.Resources) { ResourcesScreen(actions) }

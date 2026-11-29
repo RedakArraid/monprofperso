@@ -117,6 +117,15 @@ fun ProductionAccountScreen(nav: NavActions) {
                 OutlinedButton(onClick = { nav.go(Routes.BecomeTeacher) }, modifier = Modifier.fillMaxWidth()) { Text("Devenir professeur") }
             }
             OutlinedButton(onClick = { nav.go(Routes.MyCourses) }, modifier = Modifier.fillMaxWidth()) { Text("Mes cours et paiements") }
+            if (AppState.featureEnabled("groups")) {
+                OutlinedButton(onClick = { nav.go(Routes.GroupCourses) }, modifier = Modifier.fillMaxWidth()) { Text("Cours en groupe") }
+            }
+            if (AppState.featureEnabled("subscriptions")) {
+                OutlinedButton(onClick = { nav.go(Routes.MySubscription) }, modifier = Modifier.fillMaxWidth()) { Text("Mon abonnement") }
+            }
+            if (AppState.featureEnabled("referrals")) {
+                OutlinedButton(onClick = { nav.go(Routes.Referral) }, modifier = Modifier.fillMaxWidth()) { Text("Parrainage") }
+            }
             OutlinedButton(onClick = { nav.go(Routes.Resources) }, modifier = Modifier.fillMaxWidth()) { Text("Ressources pédagogiques") }
             OutlinedButton(onClick = { nav.go(Routes.Legal) }, modifier = Modifier.fillMaxWidth()) { Text("Documents légaux") }
             OutlinedButton(onClick = { nav.go(Routes.Settings) }, modifier = Modifier.fillMaxWidth()) { Text("Mes données et mon compte") }
@@ -268,6 +277,66 @@ fun PrivacySettingsScreen(nav: NavActions) {
 }
 
 @Composable
+private fun CourseConversation(courseId: Int, serviceOpen: Boolean) {
+    val scope = rememberCoroutineScope()
+    var page by remember(courseId) { mutableStateOf<CourseMessagePageDto?>(null) }
+    var previous by remember(courseId) { mutableStateOf(emptyList<CourseMessageDto>()) }
+    var cursor by remember(courseId) { mutableStateOf<Int?>(null) }
+    var draft by rememberSaveable(courseId) { mutableStateOf("") }
+    var attempt by rememberSaveable(courseId) { mutableStateOf<String?>(null) }
+    var key by rememberSaveable(courseId) { mutableStateOf(UUID.randomUUID().toString()) }
+    var busy by remember(courseId) { mutableStateOf(false) }
+    var failure by remember(courseId) { mutableStateOf<String?>(null) }
+
+    suspend fun refresh(before: Int? = null) {
+        if (busy) return
+        busy = true
+        failure = null
+        try {
+            val result = Api.service.courseMessages(courseId, before)
+            cursor = result.nextBefore
+            if (before == null) { page = result; previous = emptyList() }
+            else previous = result.messages + previous
+        } catch (error: Exception) { failure = failureText(error) }
+        finally { busy = false }
+    }
+
+    LaunchedEffect(courseId) { refresh() }
+    OperationCard("Conversation du cours") {
+        TextButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Text("Actualiser") }
+        failure?.let { Text(it, color = AkColors.Orange) }
+        cursor?.let { before ->
+            TextButton(onClick = { scope.launch { refresh(before) } }, enabled = !busy) { Text("Messages précédents") }
+        }
+        (previous + page?.messages.orEmpty()).forEach { message ->
+            Text(if (message.mine) "Vous" else "Autre participant", style = MaterialTheme.typography.labelMedium)
+            Text(message.body)
+            HorizontalDivider()
+        }
+        if (page?.messages?.isEmpty() == true && previous.isEmpty()) Text("La conversation est vide.")
+        if (page?.canSend == true && serviceOpen) {
+            OutlinedTextField(draft, { if (it.length <= 2000) draft = it }, label = { Text("Votre message") },
+                enabled = !busy, modifier = Modifier.fillMaxWidth())
+            Button(enabled = !busy && draft.isNotBlank(), onClick = {
+                scope.launch {
+                    if (busy) return@launch
+                    val text = draft.trim()
+                    if (attempt != text) { attempt = text; key = UUID.randomUUID().toString() }
+                    busy = true
+                    failure = null
+                    try {
+                        Api.service.sendCourseMessage(courseId, mapOf("body" to text, "idempotencyKey" to key))
+                        draft = ""; attempt = null
+                    } catch (error: Exception) { failure = failureText(error) }
+                    finally { busy = false }
+                    if (attempt == null) refresh()
+                }
+            }) { Text("Envoyer") }
+        } else if (page != null) Text("Conversation en lecture seule.")
+    }
+}
+
+@Composable
 fun CourseOperationsScreen(nav: NavActions) {
     val id = AppState.selectedCourseId ?: AppState.bkCourseId
     val scope = rememberCoroutineScope()
@@ -397,6 +466,9 @@ fun CourseOperationsScreen(nav: NavActions) {
                         Api.service.requestRefund(it, mapOf("amount" to amount, "reason" to refundReason, "idempotencyKey" to refundKey)).close()
                         refundKey = UUID.randomUUID().toString(); refundAmount = ""; refundReason = ""
                     } }) { Text("Envoyer la demande") }
+                }
+                if (id != null && c.accepted == true && AppState.featureEnabled("messaging")) {
+                    CourseConversation(id, AppState.featureEnabled("serviceOpen"))
                 }
                 if ("review" in d.permissions && AppState.featureEnabled("reviews")) OperationCard("Évaluer ce cours") {
                     Text("Note : ${reviewRating.toInt()}/5")
@@ -711,5 +783,83 @@ fun ProductionRequestsScreen(nav: NavActions) {
             OutlinedButton(onClick = { nav.go(Routes.Agenda) }) { Text("Ouvrir mon agenda") }
         }
         TeacherBottomNav(TeacherTab.Demandes, nav::selectTeacherTab)
+    }
+}
+
+@Composable
+fun CommerceScreen(nav: NavActions, groups: Boolean) {
+    val scope = rememberCoroutineScope()
+    var catalog by remember { mutableStateOf<List<GroupDto>>(emptyList()) }
+    var selected by remember { mutableStateOf<GroupDto?>(null) }
+    var orders by remember { mutableStateOf<List<CommerceOrderDto>>(emptyList()) }
+    var subscription by remember { mutableStateOf<SubscriptionStatusDto?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load(select: Int? = null, join: Int? = null) {
+        busy = true
+        error = null
+        try {
+            if (join != null) Api.service.joinGroup(mapOf("type" to "group", "productId" to join))
+            val id = select ?: join
+            if (id != null) selected = Api.service.group(id)
+            else if (groups) catalog = Api.service.groups()
+            else subscription = Api.service.subscriptionStatus()
+            orders = Api.service.commerceOrders()
+        } catch (e: Exception) {
+            error = failureText(e)
+        } finally {
+            busy = false
+        }
+    }
+
+    LaunchedEffect(groups) { load() }
+    AkScreen {
+        TopBar(if (groups) "Cours en groupe" else "Mon abonnement", onBack = {
+            if (selected != null) selected = null else nav.back()
+        })
+        Column(Modifier.weight(1f).verticalScrollSafe().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let { Text(it, color = AkColors.Orange) }
+            val group = selected
+            if (group != null) {
+                OperationCard(group.title) {
+                    Text(group.detail)
+                    group.placesLeft?.let { Text("$it place(s) disponible(s)") }
+                    group.program.orEmpty().forEach { Text(it) }
+                    val order = orders.firstOrNull { it.groupId == group.id && it.status == "confirmed" }
+                    if (order != null) {
+                        Text("Votre inscription est confirmée.")
+                        order.deliveryNotes?.let { Text(it) }
+                    } else if (group.price == 0 && group.subscriptionPlanId == null && AppState.featureEnabled("serviceOpen")
+                        && AppState.authRole in setOf("parent", "student")) {
+                        Button(enabled = !busy && group.placesLeft != 0, onClick = {
+                            scope.launch { load(join = group.id) }
+                        }) { Text("S’inscrire gratuitement") }
+                    }
+                }
+            } else if (groups) {
+                if (!busy && catalog.isEmpty()) Text("Aucun groupe disponible.")
+                catalog.forEach { entry ->
+                    OutlinedButton(enabled = !busy, onClick = { scope.launch { load(select = entry.id) } }) { Text(entry.title) }
+                }
+            } else {
+                Text(subscription?.plan ?: "Aucune formule active.")
+                subscription?.validUntil?.take(10)?.let { Text("Valable jusqu’au $it") }
+            }
+            if (group == null) {
+                orders.filter { if (groups) it.groupId != null else it.planId != null }.forEach { order ->
+                    OperationCard(order.title) {
+                        Text(when (order.status) {
+                            "confirmed" -> "Confirmée"
+                            "review" -> "Paiement reçu, vérification en cours"
+                            "expired" -> "Réservation expirée"
+                            else -> "En attente"
+                        })
+                    }
+                }
+            }
+            Button(enabled = !busy, onClick = { scope.launch { load(select = selected?.id) } }) { Text("Actualiser") }
+        }
     }
 }

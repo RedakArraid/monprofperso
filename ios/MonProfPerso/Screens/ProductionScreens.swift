@@ -77,6 +77,9 @@ struct ProductionAccountScreen: View {
                         accountLink("Devenir professeur", .becomeTeacher)
                     }
                     accountLink("Mes cours et paiements", .myCourses)
+                    if router.featureEnabled("groups") { accountLink("Cours en groupe", .groupCourses) }
+                    if router.featureEnabled("subscriptions") { accountLink("Mon abonnement", .mySubscription) }
+                    if router.featureEnabled("referrals") { accountLink("Parrainage", .referral) }
                     accountLink("Ressources pédagogiques", .resources)
                     accountLink("Documents légaux", .legal)
                     accountLink("Mes données et mon compte", .settings)
@@ -260,6 +263,73 @@ struct PrivacySettingsScreen: View {
     }
 }
 
+private struct CourseConversation: View {
+    let courseId: Int
+    let serviceOpen: Bool
+    @State private var page: CourseMessagePageDTO?
+    @State private var older: [CourseMessageDTO] = []
+    @State private var cursor: Int?
+    @State private var draft = ""
+    @State private var lastAttempt: String?
+    @State private var requestKey = UUID().uuidString
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Conversation du cours").font(.headline)
+                Spacer()
+                Button("Actualiser") { Task { await refresh() } }.disabled(busy)
+            }
+            if let failure { Text(failure).font(.footnote).foregroundColor(Ak.danger) }
+            if let cursor {
+                Button("Messages précédents") { Task { await refresh(before: cursor) } }.disabled(busy)
+            }
+            ForEach(older + (page?.messages ?? [])) { message in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(message.mine ? "Vous" : "Autre participant").font(.caption).bold()
+                    Text(message.body).textSelection(.enabled)
+                }.padding(.vertical, 4)
+            }
+            if page?.messages.isEmpty == true && older.isEmpty { Text("La conversation est vide.").font(.footnote) }
+            if page?.canSend == true && serviceOpen {
+                TextField("Votre message", text: $draft, axis: .vertical).textFieldStyle(.roundedBorder)
+                Button("Envoyer") { Task { await send() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.count > 2000)
+            } else if page != nil { Text("Conversation en lecture seule.").font(.footnote) }
+        }.task { await refresh() }
+    }
+
+    private func refresh(before: Int? = nil) async {
+        guard !busy else { return }
+        busy = true; failure = nil
+        defer { busy = false }
+        do {
+            let response = try await ApiClient.shared.courseMessages(courseId, before: before)
+            if before != nil { older = response.messages + older; cursor = response.nextBefore }
+            else { page = response; older = []; cursor = response.nextBefore }
+        } catch is CancellationError {
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func send() async {
+        guard !busy else { return }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 2000 else { return }
+        if lastAttempt != text { lastAttempt = text; requestKey = UUID().uuidString }
+        busy = true; failure = nil
+        do {
+            try await ApiClient.shared.sendCourseMessage(courseId, body: text, key: requestKey)
+            draft = ""; lastAttempt = nil
+        } catch is CancellationError {
+        } catch { failure = error.localizedDescription }
+        busy = false
+        if lastAttempt == nil && !Task.isCancelled { await refresh() }
+    }
+}
+
 struct CourseOperationsScreen: View {
     @EnvironmentObject var router: Router
     @Environment(\.openURL) private var openURL
@@ -304,6 +374,9 @@ struct CourseOperationsScreen: View {
                         if details.permissions.contains("cancel") { cancellationEditor }
                         if details.permissions.contains("request_refund") { refundEditor }
                         if details.permissions.contains("review") && router.featureEnabled("reviews") { reviewEditor }
+                        if let courseId, details.course.accepted == true, router.featureEnabled("messaging") {
+                            CourseConversation(courseId: courseId, serviceOpen: router.featureEnabled("serviceOpen")).id(courseId)
+                        }
                         history(details)
                     }
                 }.padding(22)
@@ -817,5 +890,78 @@ struct ProductionRequestsScreen: View {
     @MainActor private func load() async {
         busy = true; defer { busy = false }
         do { requests = try await ApiClient.shared.teacherRequests(); error = nil } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct CommerceScreen: View {
+    let groups: Bool
+    @EnvironmentObject private var router: Router
+    @State private var catalog: [GroupDTO] = []
+    @State private var selected: GroupDTO?
+    @State private var orders: [CommerceOrderDTO] = []
+    @State private var subscription: SubscriptionStatusDTO?
+    @State private var error: String?
+    @State private var busy = false
+
+    var body: some View {
+        AkScreen {
+            TopBar(title: groups ? "Cours en groupe" : "Mon abonnement", onBack: {
+                if selected != nil { selected = nil }
+                else { router.back() }
+            })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if busy { ProgressView() }
+                    if let error { Text(error).foregroundStyle(Ak.orange) }
+                    if let group = selected {
+                        Text(group.title).font(.headline)
+                        Text(group.detail)
+                        if let places = group.places_left { Text("\(places) place(s) disponible(s)") }
+                        ForEach(Array((group.program ?? []).enumerated()), id: \.offset) { _, line in Text(line) }
+                        if let order = orders.first(where: { $0.groupId == group.id && $0.status == "confirmed" }) {
+                            Text("Votre inscription est confirmée.")
+                            if let notes = order.deliveryNotes { Text(notes).textSelection(.enabled) }
+                        } else if group.price == 0 && group.subscription_plan_id == nil && router.featureEnabled("serviceOpen") && !router.isTeacher {
+                            Button("S’inscrire gratuitement") { Task { await load(join: group.id) } }
+                                .disabled(busy || group.places_left == 0)
+                        }
+                    } else if groups {
+                        if !busy && catalog.isEmpty { Text("Aucun groupe disponible.") }
+                        ForEach(catalog) { group in
+                            Button(group.title) { Task { await load(select: group.id) } }.disabled(busy)
+                        }
+                    } else {
+                        Text(subscription?.plan ?? "Aucune formule active.").font(.headline)
+                        if let validUntil = subscription?.validUntil { Text("Valable jusqu’au \(validUntil.prefix(10))") }
+                    }
+                    if selected == nil {
+                        ForEach(orders.filter { groups ? $0.groupId != nil : $0.planId != nil }) { order in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(order.title).font(.headline)
+                                Text(order.label)
+                            }
+                        }
+                    }
+                    Button("Actualiser") { Task { await load(select: selected?.id) } }.disabled(busy)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
+            }
+        }.task { await load() }
+    }
+
+    private func load(select: Int? = nil, join: Int? = nil) async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            if let join { _ = try await ApiClient.shared.joinGroup(join) }
+            if let id = select ?? join { selected = try await ApiClient.shared.group(id) }
+            else if groups { catalog = try await ApiClient.shared.groups() }
+            else { subscription = try await ApiClient.shared.subscriptionStatus() }
+            orders = try await ApiClient.shared.commerceOrders()
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }

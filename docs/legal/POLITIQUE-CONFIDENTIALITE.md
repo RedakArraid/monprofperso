@@ -17,7 +17,8 @@ Le responsable de traitement est ⟨raison sociale, RCCM, siège à Abidjan⟩
 - **Compte et usage** — identifiant de compte, demandes, réservations, avis, progression, préférences et notifications.
 - **Suivi pédagogique** : matières, résultats et progression (concernant des
   Élèves, souvent mineurs).
-- **Données financières** : moyens de paiement Mobile Money, transactions.
+- **Données de paiement** — adresses de paiement, alias PI-SPI, références, montants et états de transaction selon le moyen choisi.
+- **Données de service** — commandes de groupe et de formule, messages associés aux cours acceptés et codes de parrainage utilisés.
 - **Localisation** : lieu du cours à domicile (pour l'organisation).
 - **Données Professeur** — profil, matières, expérience et, lors d’une candidature, photo, justificatifs d’identité et diplômes. Les pièces de candidature sont accessibles aux personnes autorisées à traiter le dossier.
 - **Sécurité du compte** — preuve de vérification du téléphone, données nécessaires à la session et compteurs de tentatives de vérification.
@@ -38,7 +39,7 @@ respect des obligations légales.
 Le site, l’API et la base de données utilisent un serveur Contabo. Les fichiers et les sauvegardes chiffrées utilisent le stockage privé Cloudflare R2. ⟨Renseigner les pays et garanties contractuelles applicables aux hébergements et aux transferts après vérification auprès des prestataires.⟩
 
 ## 6. Destinataires
-Les données sont accessibles aux personnes habilitées par l’Éditeur et aux prestataires nécessaires au service. Le numéro utilisé pour la vérification est transmis à la passerelle OpenWA pour envoyer un code via WhatsApp. Le prestataire de paiement choisi reçoit les éléments nécessaires au traitement et à la vérification du règlement. Les participants à un cours confirmé accèdent aux informations du rendez-vous selon leur rôle.
+Les données sont accessibles aux personnes habilitées par l’Éditeur et aux prestataires nécessaires au service. Le numéro utilisé pour la vérification est transmis à la passerelle OpenWA pour envoyer un code via WhatsApp. Le prestataire de paiement choisi reçoit les éléments nécessaires au traitement et à la vérification du règlement. Les participants à un cours accepté peuvent échanger des messages dans la conversation du cours. Les informations pratiques des groupes sont accessibles aux inscrits confirmés.
 
 ## 7. Durée de conservation
 Les données sont conservées le temps nécessaire aux finalités, puis archivées ou
