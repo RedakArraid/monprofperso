@@ -1,6 +1,6 @@
 # Mentions légales, Mon Prof Perso (MP²)
 
-**Version : 2026-06**
+**Brouillon du 29 novembre 2026**
 
 > ⚠️ **Modèle à compléter et faire valider.** Mentions ⟨…⟩ à renseigner après
 > immatriculation de la société (cf. `CEPICI-creation-entreprise-SAS.pdf`).
@@ -14,12 +14,12 @@
 - Contact : ⟨e-mail⟩, ⟨téléphone⟩
 
 ## Hébergement
-- Hébergeur : ⟨nom de l'hébergeur⟩, ⟨adresse en Côte d'Ivoire⟩, ⟨contact⟩.
-- Les données et fichiers sont hébergés **en Côte d'Ivoire** (espace CEDEAO).
+- Site, API et base de données — serveur fourni par Contabo.
+- Fichiers et sauvegardes — stockage privé Cloudflare R2.
+- ⟨Compléter les coordonnées contractuelles et les lieux d’hébergement applicables.⟩
 
 ## Propriété intellectuelle
-La marque et le logo **« MP² » / « Un succès inévitable »**, ainsi que les
-éléments du Service, sont protégés. Toute reproduction non autorisée est interdite.
+Les droits relatifs au nom **Mon Prof Perso**, au logo et aux ressources sont précisés par leurs titulaires. ⟨Vérifier les droits et les licences avant la diffusion des ressources.⟩
 
 ## Protection des données
 Le traitement des données personnelles est décrit dans la **Politique de

@@ -1,6 +1,6 @@
 # Conditions Générales d'Utilisation, Mon Prof Perso (MP²)
 
-**Version : 2026-06**
+**Brouillon du 29 novembre 2026**
 
 > ⚠️ **Modèle à faire valider par un conseil juridique ivoirien avant publication.**
 > Rédigé pour le droit de la Côte d'Ivoire (notamment la Loi N°2013-450 du 19 juin
@@ -12,7 +12,7 @@ Les présentes Conditions Générales d'Utilisation (« CGU ») régissent l'acc
 l'utilisation de l'application et des services **Mon Prof Perso (MP²)**
 (« le Service »), plateforme de mise en relation pour le soutien scolaire à
 domicile et en ligne en Côte d'Ivoire, éditée par ⟨raison sociale⟩
-(« l'Éditeur »). Toute utilisation du Service emporte acceptation des CGU.
+(« l’Éditeur »). L’acceptation des CGU est recueillie lors de la création du compte.
 
 ## 2. Définitions
 - **Utilisateur** : toute personne disposant d'un compte (Parent, Élève, Professeur).
@@ -23,7 +23,7 @@ domicile et en ligne en Côte d'Ivoire, éditée par ⟨raison sociale⟩
 
 ## 3. Inscription et compte
 3.1. L'inscription requiert des informations exactes (nom, numéro de téléphone,
-rôle) et l'acceptation des présentes CGU et de la Politique de confidentialité.
+rôle) et l’acceptation des présentes CGU et de la Politique de confidentialité. Le compte est créé après vérification du numéro par un code WhatsApp à durée limitée.
 3.2. **Mineurs** : un compte concernant un Élève mineur requiert le
 **consentement préalable d'un parent ou tuteur légal**, recueilli à l'inscription.
 3.3. L'Utilisateur est responsable de la confidentialité de ses identifiants et
@@ -31,8 +31,7 @@ de toute activité réalisée depuis son compte.
 
 ## 4. Description du Service
 4.1. Le Service permet de rechercher un Professeur vérifié, réserver des cours
-(à domicile ou en ligne), suivre la progression, échanger et payer via Mobile
-Money.
+à domicile, suivre la progression et utiliser les moyens de paiement affichés au moment du règlement. Les cours en ligne, les groupes et les formules d’abonnement peuvent être proposés selon les offres et conditions affichées dans le Service.
 4.2. L'Éditeur est un intermédiaire technique de mise en relation ; il n'est pas
 partie au contrat pédagogique entre le Parent/Élève et le Professeur, sauf
 disposition contraire.
@@ -40,13 +39,12 @@ disposition contraire.
 ## 5. Réservation, acceptation et annulation
 5.1. Une réservation est « en attente » jusqu'à **acceptation par le Professeur**
 concerné ; elle peut être refusée. L'Utilisateur est notifié de la décision.
-5.2. Les conditions d'annulation et de report sont précisées dans le Service au
-moment de la réservation.
+5.2. Un report de cours doit être accepté par l’autre partie. ⟨Compléter les délais, motifs et conséquences financières d’une annulation ou d’un report.⟩
 
 ## 6. Paiement
 6.1. Les paiements s'effectuent via les moyens proposés (Mobile Money : Orange
 Money, MTN MoMo, Wave, etc.). Les prix sont indiqués en francs CFA (FCFA).
-6.2. ⟨Modalités de commission, reversement aux Professeurs, remboursement⟩.
+6.2. Le prix de la réservation est affiché avant le règlement. La réservation passe à l’état payé après confirmation du prestataire de paiement. ⟨Compléter le taux ou le mode de calcul de la commission, les délais de reversement et les règles de remboursement.⟩
 
 ## 7. Obligations des Utilisateurs
 L'Utilisateur s'engage à un usage licite et de bonne foi, à ne pas usurper
@@ -72,7 +70,7 @@ applicable.
 
 ## 11. Suspension et résiliation
 L'Éditeur peut suspendre ou clôturer un compte en cas de manquement aux CGU.
-L'Utilisateur peut supprimer son compte à tout moment.
+L’Utilisateur peut demander la fermeture de son compte dans les paramètres. Les obligations en cours peuvent nécessiter un traitement préalable. La Politique de confidentialité décrit les données conservées après fermeture.
 
 ## 12. Modification des CGU
 Les CGU peuvent évoluer ; la version applicable est identifiée par son numéro
