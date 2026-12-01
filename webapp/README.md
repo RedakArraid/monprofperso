@@ -47,8 +47,9 @@ Les états de chargement, panne et absence de données sont explicites.
 
 Le parcours de test est disponible sur
 [staging.monprofperso.com/recette-inscription/](https://staging.monprofperso.com/recette-inscription/).
-Le nom, le numéro et le code sont fictifs. Le formulaire s’exécute dans le
-navigateur et le serveur ne fournit que les ressources statiques.
+Le formulaire reprend les composants de l’espace public. Les champs restent
+en mémoire dans le navigateur, et le serveur fournit uniquement les ressources
+statiques. Le code de vérification local est `123456`.
 
 Pour reconstruire les fichiers à partir des indicatifs publiés par l’API,
 exécuter les commandes suivantes depuis `webapp/`.

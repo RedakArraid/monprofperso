@@ -1,7 +1,6 @@
 import { ChevronDown, Globe } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
 import { ivoryCoast, type PhoneCountry } from "@/lib/phone-countries";
 
 type Props = {
@@ -9,11 +8,12 @@ type Props = {
   country: string;
   onCountryChange: (country: string) => void;
   phone: string;
-  onPhoneChange?: (phone: string) => void;
+  onPhoneChange: (phone: string) => void;
+  autoComplete?: string;
   disabled?: boolean;
 };
 
-export function PhoneNumberField({ countries, country, onCountryChange, phone, onPhoneChange, disabled }: Props) {
+export function PhoneNumberField({ countries, country, onCountryChange, phone, onPhoneChange, disabled, autoComplete = "tel" }: Props) {
   const selected = countries.find(({ code }) => code === country) ?? ivoryCoast;
   const flag = String.fromCodePoint(...Array.from(selected.code, (letter) => 0x1f1e6 + letter.charCodeAt(0) - 65));
   const international = /^(\+|00)/.test(phone.trimStart());
@@ -34,15 +34,12 @@ export function PhoneNumberField({ countries, country, onCountryChange, phone, o
             ))}
           </select>
         </div>
-        <Input id="phone" type="tel" required autoComplete={onPhoneChange ? "tel" : "off"} value={phone} maxLength={64}
-          onChange={onPhoneChange ? (event) => onPhoneChange(event.target.value) : undefined}
-          readOnly={!onPhoneChange} disabled={disabled}
+        <Input id="phone" type="tel" required autoComplete={autoComplete} value={phone} maxLength={64}
+          onChange={(event) => onPhoneChange(event.target.value)} disabled={disabled}
           placeholder={country === "CI" ? "07 00 00 00 00" : "Numéro local"} aria-describedby="phone-hint"
           className="min-w-0 border-0 bg-transparent px-1 focus-visible:ring-0" />
       </div>
-      <p id="phone-hint" className="sr-only">{onPhoneChange
-        ? "Choisissez un indicatif pour saisir un numéro local, ou collez le numéro complet."
-        : "Le numéro fixe de test est fictif. Vous pouvez changer l’indicatif."}</p>
+      <p id="phone-hint" className="sr-only">Choisissez un indicatif pour saisir un numéro local, ou collez le numéro complet.</p>
     </div>
   );
 }

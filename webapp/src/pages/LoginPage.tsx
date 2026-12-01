@@ -3,7 +3,8 @@ import { redirectAfterLogin, useAuth, type User } from "@/lib/auth";
 import { isOtpChallenge, type OtpChallenge } from "@/lib/flows";
 import { loginDestination } from "@/lib/operations";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AuthCard, AuthTabs, ParentalConsent, RegistrationConsent, RegistrationIdentity,
+  VerificationActions, VerificationCodeField } from "@/components/auth-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -148,103 +149,58 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-background">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_#e2efe9_0%,_transparent_50%),radial-gradient(ellipse_at_bottom_left,_#fbe9da_0%,_transparent_45%)]" />
-      <div className="relative mx-auto grid min-h-dvh w-full max-w-[1400px] items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-2 lg:gap-12 lg:px-10">
-        <div className="hidden lg:block">
-          <img src="/assets/mp2-logo.png" alt="MP²" className="mb-6 h-16 w-16 rounded-2xl" />
-          <h1 className="font-display text-4xl font-black leading-tight text-primary xl:text-5xl">Mon Prof Perso</h1>
-          <p className="mt-4 max-w-md text-lg text-muted-foreground">Soutien scolaire à domicile en Côte d&apos;Ivoire.</p>
-        </div>
-        <div>
-          <a href="/" className="mb-4 inline-block text-sm text-muted-foreground hover:text-foreground">← Retour au site</a>
-          <Card className="shadow-lg">
-            <CardHeader>
-              <CardTitle className="text-2xl">{challenge ? "Vérifiez votre identité" : tab === "signup" ? "Créer un compte" : "Connexion"}</CardTitle>
-              <CardDescription>{reauthenticate ? "Vérifiez à nouveau votre identité pour protéger les données de votre compte." : "Accédez à votre espace parent ou professeur."}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {!challenge && !reauthenticate ? (
-                <div className="grid grid-cols-2 gap-2">
-                  {(["login", "signup"] as const).map((value) => (
-                    <Button key={value} variant={tab === value ? "secondary" : "outline"} disabled={busy}
-                      onClick={() => { setTab(value); setErr(""); }}>
-                      {value === "login" ? "Connexion" : "Inscription"}
-                    </Button>
-                  ))}
+    <AuthCard title={challenge ? "Vérifiez votre identité" : tab === "signup" ? "Créer un compte" : "Connexion"}
+      description={reauthenticate ? "Vérifiez à nouveau votre identité pour protéger les données de votre compte." : undefined}>
+      {!challenge && !reauthenticate ? (
+        <AuthTabs tab={tab} disabled={busy} onChange={(value) => { setTab(value); setErr(""); }} />
+      ) : null}
+      <form className="space-y-4" onSubmit={submit}>
+        {challenge ? (
+          <>
+            <p className="text-sm">Un code a été envoyé par {challenge.channel === "email" ? "e-mail" : "WhatsApp"} à {challenge.destination}.</p>
+            <VerificationCodeField code={code} onCodeChange={setCode} remainingMs={expiresAt - now} />
+          </>
+        ) : (
+          <>
+            {tab === "signup" ? (
+              <RegistrationIdentity role={role} onRoleChange={setRole} name={name} onNameChange={setName} />
+            ) : null}
+            <PhoneNumberField countries={phoneCountries} country={phoneCountry} onCountryChange={setPhoneCountry}
+              phone={phone} onPhoneChange={setPhone} disabled={busy} />
+            {phoneProof ? <p className="text-sm">Vérifiez votre numéro par WhatsApp pour demander un reversement vers ce numéro.</p> : null}
+            {tab === "login" && channels?.email && !phoneProof ? (
+              <>
+                <div className="space-y-1.5"><Label htmlFor="channel">Recevoir le code</Label>
+                  <Select id="channel" value={channel} onChange={(e) => setChannel(e.target.value as "whatsapp" | "email")}>
+                    <option value="whatsapp" disabled={!channels.whatsapp}>WhatsApp</option><option value="email">Adresse e-mail vérifiée</option>
+                  </Select>
                 </div>
-              ) : null}
-              <form className="space-y-4" onSubmit={submit}>
-                {challenge ? (
-                  <>
-                    <p className="text-sm">Un code a été envoyé par {challenge.channel === "email" ? "e-mail" : "WhatsApp"} à {challenge.destination}.</p>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="code">Code à 6 chiffres</Label>
-                      <Input id="code" autoFocus required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
-                        value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-                    </div>
-                    <p className="text-xs text-muted-foreground">{now >= expiresAt ? "Code expiré." : `Code valable encore ${Math.ceil((expiresAt - now) / 60_000)} minute(s).`}</p>
-                  </>
-                ) : (
-                  <>
-                    {tab === "signup" ? (
-                      <>
-                        <div className="space-y-1.5"><Label htmlFor="role">Je suis</Label>
-                          <Select id="role" value={role} onChange={(e) => setRole(e.target.value)}>
-                            <option value="parent">Un parent / responsable</option><option value="student">Un élève</option>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5"><Label htmlFor="name">Nom complet</Label>
-                          <Input id="name" required maxLength={120} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
-                        </div>
-                      </>
-                    ) : null}
-                    <PhoneNumberField countries={phoneCountries} country={phoneCountry} onCountryChange={setPhoneCountry}
-                      phone={phone} onPhoneChange={setPhone} disabled={busy} />
-                    {phoneProof ? <p className="text-sm">Vérifiez votre numéro par WhatsApp pour demander un reversement vers ce numéro.</p> : null}
-                    {tab === "login" && channels?.email && !phoneProof ? (
-                      <>
-                        <div className="space-y-1.5"><Label htmlFor="channel">Recevoir le code</Label>
-                          <Select id="channel" value={channel} onChange={(e) => setChannel(e.target.value as "whatsapp" | "email")}>
-                            <option value="whatsapp" disabled={!channels.whatsapp}>WhatsApp</option><option value="email">Adresse e-mail vérifiée</option>
-                          </Select>
-                        </div>
-                        {channel === "email" ? <div className="space-y-1.5"><Label htmlFor="email">E-mail déjà vérifié sur votre compte</Label>
-                          <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></div> : null}
-                      </>
-                    ) : null}
-                    {tab === "signup" ? (
-                      <>
-                        <p className="text-xs text-muted-foreground">Votre numéro sera vérifié par WhatsApp.</p>
-                        {channels?.consentVersion ? <>
-                          <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" />
-                            <span>J&apos;accepte les <a href={`${apiBase()}/api/legal/cgu/file?v=${encodeURIComponent(channels.consentVersion)}`} target="_blank" rel="noreferrer" className="underline">CGU</a> et la <a href={`${apiBase()}/api/legal/confidentialite/file?v=${encodeURIComponent(channels.consentVersion)}`} target="_blank" rel="noreferrer" className="underline">politique de confidentialité</a>.</span>
-                          </label>
-                          <p className="text-xs text-muted-foreground">Version des documents {channels.consentVersion}</p>
-                        </> : <p className="text-sm text-muted-foreground">{channels ? "La création de compte sera disponible à la publication des documents contractuels." : "Chargement des documents contractuels…"}</p>}
-                        {role === "student" ? <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={parentalConsent} onChange={(e) => setParentalConsent(e.target.checked)} className="mt-1" />
-                          <span>Je dispose de l&apos;accord de mon responsable légal.</span></label> : null}
-                      </>
-                    ) : null}
-                  </>
-                )}
-                {err ? <p role="alert" className="text-sm font-semibold text-destructive">{err}</p> : null}
-                <Button className="w-full" disabled={busy || (!challenge && tab === "signup" && !channels?.consentVersion) || (Boolean(challenge) && now >= expiresAt)} type="submit">
-                  {busy ? "Vérification…" : challenge ? "Valider le code" : tab === "signup" ? "Créer mon compte" : "Se connecter"}
-                </Button>
-              </form>
-              {challenge ? (
-                <div className="flex flex-wrap gap-3">
-                  <Button variant="outline" disabled={busy || now < resendAt} onClick={() => void resend()}>
-                    {now < resendAt ? `Renvoyer dans ${Math.ceil((resendAt - now) / 1000)} s` : "Renvoyer un code"}
-                  </Button>
-                  <Button variant="ghost" disabled={busy} onClick={() => { setChallenge(null); setCode(""); setErr(""); }}>Recommencer</Button>
-                </div>
-              ) : channels?.demo ? <p className="text-xs text-muted-foreground">Environnement de démonstration activé par le serveur.</p> : null}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    </div>
+                {channel === "email" ? <div className="space-y-1.5"><Label htmlFor="email">E-mail déjà vérifié sur votre compte</Label>
+                  <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></div> : null}
+              </>
+            ) : null}
+            {tab === "signup" ? (
+              <>
+                <p className="text-xs text-muted-foreground">Votre numéro sera vérifié par WhatsApp.</p>
+                {channels?.consentVersion ? (
+                  <RegistrationConsent checked={consent} onChange={setConsent} version={channels.consentVersion}
+                    termsHref={`${apiBase()}/api/legal/cgu/file?v=${encodeURIComponent(channels.consentVersion)}`}
+                    privacyHref={`${apiBase()}/api/legal/confidentialite/file?v=${encodeURIComponent(channels.consentVersion)}`} />
+                ) : <p className="text-sm text-muted-foreground">{channels ? "La création de compte sera disponible à la publication des documents contractuels." : "Chargement des documents contractuels…"}</p>}
+                {role === "student" ? <ParentalConsent checked={parentalConsent} onChange={setParentalConsent} /> : null}
+              </>
+            ) : null}
+          </>
+        )}
+        {err ? <p role="alert" className="text-sm font-semibold text-destructive">{err}</p> : null}
+        <Button className="w-full" disabled={busy || (!challenge && tab === "signup" && !channels?.consentVersion) || (Boolean(challenge) && now >= expiresAt)} type="submit">
+          {busy ? "Vérification…" : challenge ? "Valider le code" : tab === "signup" ? "Créer mon compte" : "Se connecter"}
+        </Button>
+      </form>
+      {challenge ? (
+        <VerificationActions waitMs={resendAt - now} disabled={busy} onResend={() => void resend()}
+          onRestart={() => { setChallenge(null); setCode(""); setErr(""); }} />
+      ) : channels?.demo ? <p className="text-xs text-muted-foreground">Environnement de démonstration activé par le serveur.</p> : null}
+    </AuthCard>
   );
 }
