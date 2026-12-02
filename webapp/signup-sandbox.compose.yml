@@ -1,0 +1,30 @@
+name: monprofperso-signup-sandbox
+
+services:
+  web:
+    image: nginx:alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    container_name: monprofperso-signup-sandbox
+    entrypoint: ["nginx", "-c", "/etc/nginx/signup-sandbox.conf", "-g", "daemon off;"]
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    volumes:
+      - ./signup-sandbox.nginx.conf:/etc/nginx/signup-sandbox.conf:ro
+      - ./public:/usr/share/nginx/html:ro
+    networks: [traefik_network]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "traefik_network"
+      traefik.http.routers.monprofperso-signup-sandbox.rule: "Host(`staging.monprofperso.com`) && (Path(`/recette-inscription`) || PathPrefix(`/recette-inscription/`))"
+      traefik.http.routers.monprofperso-signup-sandbox.priority: "1000"
+      traefik.http.routers.monprofperso-signup-sandbox.entrypoints: websecure
+      traefik.http.routers.monprofperso-signup-sandbox.tls: "true"
+      traefik.http.routers.monprofperso-signup-sandbox.tls.certresolver: mytlschallenge
+      traefik.http.services.monprofperso-signup-sandbox.loadbalancer.server.port: "8080"
+
+networks:
+  traefik_network:
+    external: true
