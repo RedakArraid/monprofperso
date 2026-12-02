@@ -42,3 +42,32 @@ Une réponse d’authentification HTTP 202 ouvre la vérification du challenge.
 Une réservation attend l’accord du professeur avant de proposer le paiement.
 La confirmation exige simultanément `status: success` et `paid: true` de l’API.
 Les états de chargement, panne et absence de données sont explicites.
+
+## Inscription publique de test
+
+Le parcours de test est disponible sur
+[staging.monprofperso.com/recette-inscription/](https://staging.monprofperso.com/recette-inscription/).
+Le formulaire reprend les composants de l’espace public. Les champs restent
+en mémoire dans le navigateur, et le serveur fournit uniquement les ressources
+statiques. Le code de vérification local est `123456`.
+
+Pour reconstruire les fichiers à partir des indicatifs publiés par l’API,
+exécuter les commandes suivantes depuis `webapp/`.
+
+```bash
+npm ci
+out=$(mktemp -d)
+curl -fsS https://www.monprofperso.com/api/auth/otp-channels |
+  jq -e '.phoneCountries' > "$out/countries.json"
+MPP_SIGNUP_COUNTRIES_FILE="$out/countries.json" \
+  ./node_modules/.bin/vite build --config vite.signup-sandbox.config.ts \
+  --outDir "$out/public/recette-inscription"
+mv "$out/public/recette-inscription/recette-inscription.html" \
+   "$out/public/recette-inscription/index.html"
+cp ../web/assets/mp2-logo.png "$out/public/recette-inscription/logo.png"
+cp signup-sandbox.compose.yml signup-sandbox.nginx.conf "$out/"
+```
+
+Sur le VPS, les fichiers sont servis depuis `/srv/monprofperso/signup-sandbox`
+par la configuration Compose dédiée. Elle utilise le réseau de Traefik et un
+routeur limité au chemin du test sur l’hôte de préproduction.
