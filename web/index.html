@@ -19,6 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800;900&family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css?v=20260628o" />
+  <link rel="stylesheet" href="css/home-header.css?v=20261203" />
   <link rel="stylesheet" href="css/devenir-prof.css?v=20260628m" />
 </head>
 <body>
@@ -45,26 +46,26 @@
   </svg>
 
   <!-- ============================ HEADER ============================ -->
-  <header class="site-header" id="top">
-    <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="Mon Prof Perso, accueil">
-        <img src="assets/mp2-logo.png" alt="Logo MP²" class="brand-logo" />
+  <header class="site-header home-header" id="top">
+    <div class="container home-header-inner">
+      <a class="brand home-brand" href="/" aria-label="Mon Prof Perso, accueil">
+        <img src="assets/mp2-logo.png" alt="" class="brand-logo" width="44" height="44" />
         <span class="brand-name">Mon Prof Perso</span>
       </a>
-      <nav class="nav" id="nav">
+      <nav class="home-nav" id="homeNav" aria-label="Navigation principale">
         <a href="#features">Fonctionnalités</a>
         <a href="#how">Comment ça marche</a>
         <a href="#besoin">Demander un devis</a>
         <a href="#audience">Pour qui</a>
         <a href="devenir-prof.html">Devenir professeur</a>
-        <a href="connexion.html" class="btn btn-sm btn-ghost" id="authLink">Se connecter</a>
-        <a href="espace/" class="btn btn-sm btn-primary">Ouvrir mon espace</a>
       </nav>
-      <button class="nav-toggle" id="navToggle" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="nav">
-        <span></span><span></span><span></span>
-      </button>
+      <div class="home-header-actions">
+        <a href="espace/" class="home-account">Mon espace <span aria-hidden="true">→</span></a>
+        <button class="home-menu" id="homeMenu" type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="homeNav">
+          <span aria-hidden="true"></span><span aria-hidden="true"></span>
+        </button>
+      </div>
     </div>
-    <div class="nav-backdrop" id="navBackdrop" hidden aria-hidden="true"></div>
   </header>
 
   <!-- ============================ HERO ============================ -->
@@ -332,7 +333,7 @@
     </div>
   </footer>
 
-  <script src="js/main.js?v=20261129-security"></script>
+  <script src="js/main.js?v=20261203-header"></script>
   <script src="js/besoin.js?v=20261024-consent"></script>
 </body>
 </html>
