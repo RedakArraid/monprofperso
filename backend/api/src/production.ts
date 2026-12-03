@@ -6,13 +6,14 @@ import { readAuthPhone } from "./authPhones";
 import { ValidationError } from "./validate";
 import { getOtpChannels, loadOtpSettings } from "./otp";
 import { currentConsentVersion } from "./consent";
-import { r2Ready } from "./storage";
+import { headObject, r2Ready } from "./storage";
 import { PISPI_KEYS, piSpiAvailable } from "./pispi";
 import { commerceEnabled, paystackCheckoutAvailable } from "./commerce";
 import { referralsEnabled } from "./referrals";
 
 export const OPERATION_SETTINGS = ["company_name", "registration_number", "company_address", "privacy_email",
   "hosting_location", "retention_policy", "cancellation_policy", "refund_policy", "payout_policy"] as const;
+const APPLICATION_SETTINGS = ["company_name", "company_address", "hosting_location", "retention_policy"] as const;
 const VALIDATION_KEYS = ["data_review", "provider_e2e", "backup_restore", "monitoring", "legal_review"] as const;
 const VALIDATION_TITLES: Record<string, string> = {
   data_review: "Revue des données réelles et de l'historique",
@@ -65,8 +66,59 @@ export async function auditProductionData() {
 interface Check { key: string; title: string; ok: boolean; detail: string; kind: "configuration" | "operator_evidence" | "runtime" }
 export interface Readiness { ready: boolean; launchEnabled: boolean; environment: string; revision: string; checks: Check[]; validations: any[] }
 let cached: { expires: number; value: Readiness } | undefined;
-export function invalidateReadiness(): void { cached = undefined; }
+type ApplicationReadiness = { ready: boolean; checks: { key: string; ok: boolean }[] };
+let cachedApplications: { expires: number; value: ApplicationReadiness } | undefined;
+export function invalidateReadiness(): void { cached = undefined; cachedApplications = undefined; }
 const meaningful = (value: string) => value.trim().length >= 3 && !/⟨|⟩|GENERER_|à compléter|<[^>]+>|example\.(com|invalid)/i.test(value);
+const emailConfigured = (value: string) => meaningful(value) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const supportConfigured = (settings: Record<string, string>) => emailConfigured(settings.contact_email ?? "")
+  && /^\+?[0-9\s().-]{8,25}$/.test(settings.contact_phone ?? "");
+
+function realEnvironment(): boolean {
+  return process.env.NODE_ENV === "production" && ["staging", "production"].includes(process.env.APP_ENV ?? "")
+    && process.env.DEMO_MODE !== "true" && process.env.PAYSTACK_MOCK !== "true";
+}
+
+async function publishedLegalDocuments() {
+  return (await pool.query<{ slug: string; version: string | null; storage_key: string | null }>(
+    `SELECT slug,version,storage_key FROM legal_documents
+     WHERE slug IN ('cgu','confidentialite','mentions-legales')`)).rows
+    .filter((document): document is { slug: string; version: string; storage_key: string } =>
+      Boolean(document.storage_key) && meaningful(document.version ?? ""));
+}
+
+export async function teacherApplicationsReadiness(useCache = false): Promise<ApplicationReadiness> {
+  if (useCache && cachedApplications && cachedApplications.expires > Date.now()) return cachedApplications.value;
+  const [documents, operations, support] = await Promise.all([
+    publishedLegalDocuments(), operationSettings(),
+    pool.query<{ key: string; value: string }>("SELECT key,value FROM app_settings WHERE key IN ('contact_email','contact_phone')"),
+  ]);
+  const documentsConsultable = documents.length === 3 && (await Promise.all(
+    documents.map(async (document) => {
+      try { return ((await headObject(document.storage_key)).ContentLength ?? 0) > 0; }
+      catch { return false; }
+    }))).every(Boolean);
+  const checks = [
+    { key: "environment", ok: realEnvironment() },
+    { key: "legal_documents", ok: documentsConsultable },
+    { key: "support", ok: supportConfigured(Object.fromEntries(support.rows.map(({ key, value }) => [key, value]))) },
+    { key: "operating_policies", ok: APPLICATION_SETTINGS.every((key) => meaningful(operations[key]))
+      && emailConfigured(operations.privacy_email) },
+    { key: "r2", ok: await r2Ready() },
+  ];
+  const result = { ready: checks.every((check) => check.ok), checks };
+  cachedApplications = { expires: Date.now() + 5_000, value: result };
+  return result;
+}
+
+async function teacherApplicationsEnabled(): Promise<boolean> {
+  return process.env.TEACHER_APPLICATIONS_OPEN === "true" && (await teacherApplicationsReadiness(true)).ready;
+}
+
+async function publicServiceOpen(): Promise<boolean> {
+  return process.env.NODE_ENV !== "production"
+    || process.env.SERVICE_OPEN === "true" && (await productionReadiness(true)).ready;
+}
 
 /** Bind operator evidence to effective configuration without returning its secrets.
  * SERVICE_OPEN is deliberately excluded: opening a validated release changes no provider.
@@ -92,14 +144,12 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
   const add = (key: string, title: string, ok: boolean, detail: string, kind: Check["kind"] = "configuration") =>
     checks.push({ key, title, ok, detail, kind });
   const settings = Object.fromEntries((await pool.query("SELECT key,value FROM app_settings")).rows.map((r: any) => [r.key, r.value]));
-  const legal = (await pool.query(`SELECT slug,version,(storage_key IS NOT NULL) AS available
-    FROM legal_documents WHERE slug IN ('cgu','confidentialite','mentions-legales')`)).rows;
+  const legal = await publishedLegalDocuments();
   const otp = await getOtpChannels(); const otpSettings = await loadOtpSettings();
   const data = await auditProductionData();
   const operations = await operationSettings();
   const secret = process.env.PAYSTACK_SECRET_KEY ?? "";
-  add("environment", "Environnement sans simulation", process.env.NODE_ENV === "production"
-    && ["staging", "production"].includes(environment) && process.env.DEMO_MODE !== "true" && process.env.PAYSTACK_MOCK !== "true",
+  add("environment", "Environnement sans simulation", realEnvironment(),
   "NODE_ENV=production ; environnements staging/production séparés ; aucune démo ni simulation de paiement.");
   add("revision", "Révision de livraison identifiée", /^[a-f0-9]{40}$/.test(revision), "RELEASE_SHA doit contenir le SHA complet de la révision livrée.");
   add("data", "Données de production", data.clean && data.origin !== "demo",
@@ -114,9 +164,8 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
   add("proxy", "Reverse proxies identifiés", Boolean(process.env.TRUST_PROXY?.trim())
     && !(process.env.TRUST_PROXY ?? "").split(",").some((value) => /^(true|\*|0\.0\.0\.0\/0|::\/0)$/i.test(value.trim())),
     "Configurer les adresses ou CIDR exacts des proxies de confiance.");
-  add("support", "Support joignable publié", meaningful(settings.contact_email ?? "") && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.contact_email ?? "")
-    && /^\+?[0-9\s().-]{8,25}$/.test(settings.contact_phone ?? ""), "Renseigner l'e-mail et le téléphone de support réels.");
-  add("legal_documents", "Trois documents légaux publiés", legal.length === 3 && legal.every((r: any) => r.available && meaningful(r.version ?? "")),
+  add("support", "Support joignable publié", supportConfigured(settings), "Renseigner l'e-mail et le téléphone de support réels.");
+  add("legal_documents", "Trois documents légaux publiés", legal.length === 3,
     "CGU, confidentialité et mentions légales doivent disposer d'un fichier et d'une version.");
   add("r2", "Bucket privé Cloudflare R2", await r2Ready(), "Le bucket configuré doit être accessible.", "runtime");
   const missing = OPERATION_SETTINGS.filter((key) => !meaningful(operations[key]));
@@ -149,10 +198,12 @@ export async function productionReadiness(useCache = false): Promise<Readiness> 
 export async function launchGate(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (process.env.NODE_ENV !== "production" || req.method !== "POST") { next(); return; }
   const path = req.path.toLowerCase().replace(/\/$/, "");
+  const teacherApplication = path === "/teacher-applications";
   const courseMessage = /^\/courses\/\d+\/messages$/.test(path);
   const referralAction = ["/referral/code", "/referral/redeem"].includes(path);
   const newOrder = path === "/commerce/orders";
-  if (!newOrder && !courseMessage && !referralAction && !["/auth/signup", "/bookings", "/needs", "/needs/public", "/teacher-applications", "/payments/charge-mobile"].includes(path)) { next(); return; }
+  if (!newOrder && !courseMessage && !referralAction && !teacherApplication
+    && !["/auth/signup", "/bookings", "/needs", "/needs/public", "/payments/charge-mobile"].includes(path)) { next(); return; }
   try {
     if (res.locals.userId && (newOrder || courseMessage || referralAction || ["/bookings", "/needs", "/payments/charge-mobile"].includes(path))) {
       const user = (await pool.query("SELECT consent_version,consent_at FROM users WHERE id=$1 AND deleted_at IS NULL", [res.locals.userId])).rows[0];
@@ -163,9 +214,11 @@ export async function launchGate(req: Request, res: Response, next: NextFunction
     // A restricted rehearsal is possible before the operator attests the results.
     // This grants no session: signup still requires a successful OTP proof.
     if (await isLaunchTester(req, res)) { next(); return; }
-    const report = await productionReadiness(true);
-    if (!report.launchEnabled || !report.ready) {
-      res.status(503).json({ error: "service_not_open", message: "Les nouvelles inscriptions et réservations sont temporairement indisponibles. Les comptes existants et le support restent accessibles." }); return;
+    if (teacherApplication && await teacherApplicationsEnabled()) { next(); return; }
+    if (!await publicServiceOpen()) {
+      const message = teacherApplication ? "L’envoi des candidatures est temporairement fermé."
+        : "Les nouvelles inscriptions et réservations sont temporairement indisponibles. Les comptes existants et le support restent accessibles.";
+      res.status(503).json({ error: "service_not_open", message }); return;
     }
     next();
   } catch (error) { next(error); }
@@ -208,9 +261,9 @@ const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Reque
   res.setHeader("Cache-Control", "no-store"); fn(req, res).catch(next);
 };
 productionRouter.get("/capabilities", wrap(async (req, res) => {
-  const serviceOpen = process.env.NODE_ENV !== "production" ? true :
-    process.env.SERVICE_OPEN === "true" && (await productionReadiness(true)).ready;
-  res.json({ ...capabilities(), serviceOpen: serviceOpen || await isLaunchTester(req, res), demo: isDemoMode() });
+  const serviceOpen = await publicServiceOpen() || await isLaunchTester(req, res);
+  const teacherApplicationsOpen = serviceOpen || await teacherApplicationsEnabled();
+  res.json({ ...capabilities(), serviceOpen, teacherApplicationsOpen, demo: isDemoMode() });
 }));
 productionRouter.get("/service-information", wrap(async (_req, res) => { res.json(await operationSettings()); }));
 productionRouter.get("/admin/operations-settings", requireAdmin, wrap(async (_req, res) => { res.json(await operationSettings()); }));
