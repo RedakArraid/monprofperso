@@ -6,36 +6,59 @@
   var year = document.getElementById("year");
   if (year) year.textContent = String(new Date().getFullYear());
 
-  // --- Menu mobile ---
-  var toggle = document.getElementById("navToggle");
-  var nav = document.getElementById("nav");
-  var backdrop = document.getElementById("navBackdrop");
+  // --- Navigation de la vitrine ---
+  var toggle = document.getElementById("homeMenu");
+  var nav = document.getElementById("homeNav");
+  var header = toggle && toggle.closest(".home-header");
 
-  function setNavOpen(open) {
-    if (!nav || !toggle) return;
-    nav.classList.toggle("open", open);
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.setAttribute("aria-label", open ? "Fermer le menu" : "Ouvrir le menu");
-    document.body.classList.toggle("nav-open", open);
-    if (backdrop) {
-      backdrop.hidden = !open;
-      backdrop.classList.toggle("visible", open);
-      backdrop.setAttribute("aria-hidden", String(!open));
+  if (header && nav) {
+    var mobileNav = window.matchMedia("(max-width: 1059px)");
+    var links = Array.from(nav.querySelectorAll("a[href]"));
+    header.setAttribute("data-menu-enhanced", "");
+
+    function setNavOpen(open, restoreFocus) {
+      nav.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "Fermer le menu" : "Ouvrir le menu");
+      if (restoreFocus) toggle.focus();
     }
-  }
 
-  if (toggle && nav) {
+    function updateCurrentSection() {
+      links.forEach(function (link) {
+        if (link.getAttribute("href") === window.location.hash) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      });
+    }
+
     toggle.addEventListener("click", function () {
-      setNavOpen(!nav.classList.contains("open"));
+      var open = (toggle.getAttribute("aria-expanded") !== "true");
+      setNavOpen(open, !open);
+      if (open && links.length) links[0].focus();
     });
-    if (backdrop) {
-      backdrop.addEventListener("click", function () { setNavOpen(false); });
-    }
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") setNavOpen(false);
+    document.addEventListener("click", function (event) {
+      if (!header.contains(event.target) && nav.classList.contains("is-open")) setNavOpen(false);
     });
-    nav.querySelectorAll("a").forEach(function (a) {
-      a.addEventListener("click", function () { setNavOpen(false); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && nav.classList.contains("is-open")) setNavOpen(false, true);
+    });
+    header.addEventListener("focusout", function (event) {
+      if (event.relatedTarget && !header.contains(event.relatedTarget) && nav.classList.contains("is-open")) setNavOpen(false);
+    });
+    mobileNav.addEventListener("change", function () { setNavOpen(false); });
+    window.addEventListener("hashchange", updateCurrentSection);
+    updateCurrentSection();
+
+    links.forEach(function (link) {
+      link.addEventListener("click", function () {
+        setNavOpen(false);
+        var href = link.getAttribute("href");
+        if (href.charAt(0) !== "#") return;
+        var section = document.getElementById(href.slice(1));
+        if (section) {
+          section.setAttribute("tabindex", "-1");
+          section.focus({ preventScroll: true });
+        }
+      });
     });
   }
 
@@ -58,16 +81,9 @@
     reveals.forEach(function (el) { el.classList.add("in"); });
   }
 
-  // --- Lien connexion / Mon espace si session utilisateur ---
-  var authLink = document.getElementById("authLink");
+  // --- Retrait des anciens jetons locaux ---
   localStorage.removeItem("mpp_user_jwt");
   localStorage.removeItem("mpp_admin_jwt");
-  if (authLink && localStorage.getItem("mpp_web_session")) {
-    authLink.textContent = "Mon espace";
-    authLink.href = "espace/";
-    authLink.classList.remove("btn-ghost");
-    authLink.classList.add("btn-primary");
-  }
 
   // --- Met en avant le store correspondant au système de l'utilisateur ---
   var ua = navigator.userAgent || "";
