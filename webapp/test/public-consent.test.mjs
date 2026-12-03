@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-function formHarness(kind, initialVersion = "cgu-1|confidentialite-1", { serviceOpen = true, catalogUnavailable = false } = {}) {
+function formHarness(kind, initialVersion = "cgu-1|confidentialite-1",
+  { serviceOpen = true, teacherApplicationsOpen, catalogUnavailable = false } = {}) {
   const elements = new Map(), created = [], writes = [];
   let version = initialVersion, changeOnSubmit = true;
   function element(id = "") {
@@ -51,7 +52,7 @@ function formHarness(kind, initialVersion = "cgu-1|confidentialite-1", { service
       }
       if (catalogUnavailable && url.endsWith("subjects")) return { status: 503, ok: false };
       const data = url.endsWith("otp-channels") ? { consentVersion: version }
-        : url.endsWith("capabilities") ? { needs: true, serviceOpen }
+        : url.endsWith("capabilities") ? { needs: true, serviceOpen, teacherApplicationsOpen }
         : [{ name: url.endsWith("subjects") ? "Maths" : "Collège" }];
       return { status: 200, ok: true, json: async () => data };
     },
@@ -113,6 +114,20 @@ test("devenir-prof : les matières et les niveaux restent visibles avant publica
   assert.equal(form.button.disabled, true);
   await form.submit();
   assert.equal(form.writes.length, 0);
+});
+
+test("devenir-prof : la candidature peut être envoyée avant l’ouverture des autres parcours", async () => {
+  const form = formHarness("devenir-prof", "cgu-1|confidentialite-1", {
+    serviceOpen: false, teacherApplicationsOpen: true,
+  });
+  await form.ready();
+  form.advance();
+  assert.equal(form.byId("applicationNotice").hidden, true);
+  assert.equal(form.checkbox.disabled, false);
+  assert.equal(form.button.disabled, false);
+  form.checkbox.checked = true;
+  await form.submit();
+  assert.equal(form.writes.length, 1);
 });
 
 test("devenir-prof : un catalogue indisponible peut être rechargé", async () => {

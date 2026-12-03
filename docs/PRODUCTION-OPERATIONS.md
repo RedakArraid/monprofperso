@@ -139,6 +139,22 @@ pas** validation d’une copie externe de production. La réception des messages
 les opérations des prestataires et la restauration R2 restent à prouver dans
 les environnements concernés.
 
+### Ouvrir les candidatures professeurs avant le reste du service
+
+L’exploitant confirme les formalités applicables aux données de candidature,
+publie les trois documents légaux et renseigne son identité, son adresse
+professionnelle, les coordonnées du support et de confidentialité,
+l’hébergement et la durée de conservation. L’API vérifie que les PDF sont
+consultables dans Cloudflare R2.
+
+Après ces vérifications, renseigner `TEACHER_APPLICATIONS_OPEN=true` dans le
+fichier d’environnement de la cible. Préparer la révision via la procédure
+de déploiement habituelle. Vérifier `teacherApplicationsOpen=true` et
+`serviceOpen=false` sur `/api/capabilities` avant d’annoncer l’ouverture
+des candidatures. Les inscriptions, réservations et paiements relèvent de
+l’activation générale. Pour fermer les candidatures indépendantes, remettre
+`TEACHER_APPLICATIONS_OPEN=false` et appliquer la configuration.
+
 ### Groupes, abonnements, messagerie et parrainage
 
 Les variables `GROUPS_ENABLED`, `SUBSCRIPTIONS_ENABLED`, `MESSAGING_ENABLED`

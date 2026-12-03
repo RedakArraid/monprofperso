@@ -16,6 +16,7 @@ process.env.NOTIFICATIONS_ENABLED = 'false';
 process.env.PAYSTACK_SECRET_KEY = '';
 process.env.PAYSTACK_MOCK = 'false';
 process.env.SERVICE_OPEN = 'false';
+process.env.TEACHER_APPLICATIONS_OPEN = 'false';
 process.env.LAUNCH_TEST_PHONES = '';
 const require = createRequire(import.meta.url);
 const { Client } = require('pg');
@@ -63,6 +64,7 @@ before(async () => {
     app.post('/api' + path, (_req, res) => res.json({ reachedHandler: true }));
   }
   app.use('/api', applicationApi);
+  app.use('/intake', applicationApi);
   app.use(errorHandler);
   server = http.createServer(app);
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -416,4 +418,63 @@ test('PI-SPI : seule une preuve irrévocable concordante crédite le bon commer�
     assert.equal(validPiSpiProof(demand,{ ...receipt,...changed },tx,2000,merchant),false);
   }
   assert.equal(validPiSpiProof({ ...demand, txId:'autre' },receipt,tx,2000,merchant),false);
+});
+
+test('candidatures : lancement indépendant avec documents consultables et consentement versionné', async () => {
+  const previousEnvironment = process.env.APP_ENV;
+  process.env.NODE_ENV = 'production';
+  process.env.APP_ENV = 'production';
+  process.env.TEACHER_APPLICATIONS_OPEN = 'true';
+  const capabilities = async () => (await request('/api/capabilities', undefined, undefined, 'GET')).body;
+  const postApplication = (body) => request('/intake/teacher-applications', undefined, body);
+  const documentKey = `legal/${databaseName}-intake.pdf`;
+  try {
+    invalidateReadiness();
+    assert.equal((await capabilities()).teacherApplicationsOpen, false, 'les documents et coordonnées sont requis');
+    assert.equal((await postApplication({})).status, 503);
+
+    await pool.query("UPDATE legal_documents SET version='2026-12',storage_key=$1,mime_type='application/pdf'", [documentKey]);
+    for (const [key, value] of Object.entries({
+      contact_email: 'support@monprofperso.test', contact_phone: '+2250700000000',
+      operations_company_name: 'Exploitant local', operations_company_address: 'Adresse de recette',
+      operations_hosting_location: 'Serveur de recette', operations_retention_policy: 'Durée de conservation de recette',
+      operations_privacy_email: 'confidentialite@monprofperso.test',
+    })) {
+      await pool.query(`INSERT INTO app_settings(key,value) VALUES($1,$2)
+        ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, [key, value]);
+    }
+    invalidateReadiness();
+    assert.equal((await capabilities()).teacherApplicationsOpen, false, 'une référence de PDF absente du bucket ne suffit pas');
+    await putObject(documentKey, Buffer.from('%PDF-1.4\nDocument de recette'), 'application/pdf');
+    invalidateReadiness();
+    const state = await capabilities();
+    assert.equal(state.teacherApplicationsOpen, true);
+    assert.equal(state.serviceOpen, false);
+    assert.equal(state.paystackCheckout, false);
+    for (const path of ['/auth/signup', '/bookings', '/needs/public', '/payments/charge-mobile']) {
+      const response = await request('/intake' + path, undefined, {});
+      assert.equal(response.status, 503, path);
+      assert.equal(response.body.error, 'service_not_open');
+    }
+
+    const { version } = await currentLegalConsent();
+    const body = { fullName: 'Candidature de recette', phone: '+2250700123456', subjects: 'Mathématiques',
+      levels: ['Collège'], consent: true, consentVersion: version };
+    assert.equal((await postApplication({ ...body, consent: false })).status, 400);
+    assert.equal((await postApplication({ ...body, consentVersion: 'ancienne-version' })).status, 409);
+    const created = await postApplication(body);
+    assert.equal(created.status, 201);
+    assert.equal((await pool.query('SELECT consent_version FROM teacher_applications WHERE id=$1', [created.body.id]))
+      .rows[0].consent_version, version);
+
+    process.env.TEACHER_APPLICATIONS_OPEN = 'false';
+    assert.equal((await capabilities()).teacherApplicationsOpen, false);
+    assert.equal((await postApplication(body)).status, 503);
+  } finally {
+    process.env.TEACHER_APPLICATIONS_OPEN = 'false';
+    process.env.NODE_ENV = 'test';
+    if (previousEnvironment === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = previousEnvironment;
+    invalidateReadiness();
+  }
 });
