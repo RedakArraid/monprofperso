@@ -17,19 +17,79 @@
   var errStep1 = document.getElementById("formErrStep1");
   var successEl = document.getElementById("formSuccess");
   var step = 0;
+  var nextButton = document.querySelector("[data-next]");
+  var submitButton = document.getElementById("submitBtn");
   var consentInput = document.getElementById("consent");
+  var consentMessage = document.getElementById("consentVersion");
+  var applicationNotice = document.getElementById("applicationNotice");
+  var applicationStatus = document.getElementById("applicationStatus");
+  var retryApplicationStatus = document.getElementById("retryApplicationStatus");
+  var catalogNotice = document.getElementById("catalogNotice");
+  var catalogStatus = document.getElementById("catalogStatus");
+  var retryCatalog = document.getElementById("retryCatalog");
   var consentVersion = "";
+  var serviceOpen = false;
+  var catalogReady = false;
+  var sending = false;
 
-  async function loadConsentVersion() {
-    consentVersion = ""; consentInput.checked = false; consentInput.disabled = true;
-    var response = await fetch(API_BASE + "/api/auth/otp-channels", { cache: "no-store" });
-    var data = response.ok ? await response.json() : null;
-    if (!data || typeof data.consentVersion !== "string" || !data.consentVersion.trim()) {
-      throw new Error("La version des documents est indisponible. Actualisez la page avant d’envoyer votre candidature.");
+  async function fetchJson(path) {
+    var response = await fetch(API_BASE + path, { cache: "no-store" });
+    if (!response.ok) throw new Error("Impossible de charger " + path);
+    return response.json();
+  }
+
+  function updateSubmitState() {
+    consentInput.disabled = !serviceOpen || !consentVersion;
+    submitButton.disabled = !catalogReady || consentInput.disabled || sending;
+    submitButton.textContent = sending ? "Envoi en cours…" : "Envoyer ma candidature";
+  }
+
+  function setApplicationNotice(message, retry) {
+    applicationStatus.textContent = message;
+    applicationNotice.hidden = !message;
+    retryApplicationStatus.hidden = !retry;
+    consentMessage.textContent = message || "Version présentée : " + consentVersion;
+  }
+
+  function setConsentLinks() {
+    [["applicationTerms", "cgu"], ["applicationPrivacy", "confidentialite"]].forEach(function (item) {
+      var link = document.getElementById(item[0]);
+      if (consentVersion) {
+        link.href = API_BASE + "/api/legal/" + item[1] + "/file?v=" + encodeURIComponent(consentVersion);
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.removeAttribute("aria-disabled");
+      } else {
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+      }
+    });
+  }
+
+  async function loadApplicationStatus() {
+    consentVersion = "";
+    serviceOpen = false;
+    consentInput.checked = false;
+    setConsentLinks();
+    updateSubmitState();
+    setApplicationNotice("Vérification de l’ouverture des candidatures…", false);
+    try {
+      var result = await Promise.all([fetchJson("/api/auth/otp-channels"), fetchJson("/api/capabilities")]);
+      if (!result[0] || !result[1] || typeof result[1].serviceOpen !== "boolean") {
+        throw new Error("État des candidatures indisponible");
+      }
+      var version = result[0].consentVersion;
+      if (typeof version === "string" && version.trim()) consentVersion = version;
+      serviceOpen = result[1].serviceOpen;
+      setConsentLinks();
+      var message = "";
+      if (!consentVersion) message = "L’envoi des candidatures est fermé en attendant la publication des documents contractuels.";
+      else if (!serviceOpen) message = "L’envoi des candidatures est temporairement fermé.";
+      setApplicationNotice(message, false);
+    } catch (error) {
+      setApplicationNotice("Impossible de vérifier l’ouverture des candidatures. Réessayez.", true);
     }
-    consentVersion = data.consentVersion;
-    consentInput.disabled = false;
-    document.getElementById("consentVersion").textContent = "Version présentée : " + consentVersion;
+    updateSubmitState();
   }
 
   function normalizePhone(raw) {
@@ -53,7 +113,7 @@
   }
 
   function finalizeLevels(list) {
-    var out = list.filter(function (s) { return s !== OTHER && s !== "Professionnel"; });
+    var out = list.filter(function (s) { return s !== OTHER && !/^profession{1,2}el$/i.test(s); });
     var idx = out.indexOf("Lycée");
     if (idx >= 0) out.splice(idx + 1, 0, "Professionnel");
     else if (out.indexOf("Professionnel") < 0) out.push("Professionnel");
@@ -175,50 +235,47 @@
     btn.addEventListener("click", function () { goStep(Math.max(step - 1, 0)); });
   });
 
-  document.querySelectorAll("[data-legal]").forEach(function (a) {
-    a.addEventListener("click", function (e) { e.stopPropagation(); });
-  });
-
   async function loadCatalog() {
-    var nextButton = document.querySelector("[data-next]");
-    if (nextButton) nextButton.disabled = true;
-    document.getElementById("submitBtn").disabled = true;
-    var subjects, levels;
+    catalogReady = false;
+    nextButton.disabled = true;
+    catalogNotice.hidden = false;
+    catalogStatus.textContent = "Chargement des matières et des niveaux…";
+    retryCatalog.hidden = true;
     try {
-      var result = await Promise.all(["/api/subjects", "/api/levels"].map(async function (path) {
-        var response = await fetch(API_BASE + path, { cache: "no-store" });
-        if (!response.ok) throw new Error("Catalogue indisponible");
-        return response.json();
-      }).concat([loadConsentVersion()]));
-      subjects = finalizeSubjects(result[0].map(function (item) { return item.name; }));
-      levels = finalizeLevels(result[1].map(function (item) { return item.name; }));
-      if (nextButton) nextButton.disabled = false;
-      document.getElementById("submitBtn").disabled = false;
+      var result = await Promise.all([fetchJson("/api/subjects"), fetchJson("/api/levels")]);
+      var names = result.map(function (list) {
+        if (!Array.isArray(list)) return [];
+        return list.map(function (item) {
+          return item && typeof item.name === "string" ? item.name.trim() : "";
+        }).filter(Boolean);
+      });
+      if (!names[0].length || !names[1].length) throw new Error("Catalogue incomplet");
+      buildChips("subjectsGrid", finalizeSubjects(names[0]), "subjects");
+      buildChips("levelsGrid", finalizeLevels(names[1]), "levels");
+      updateOtherFields();
+      catalogReady = true;
+      nextButton.disabled = false;
+      catalogNotice.hidden = true;
     } catch (error) {
-      showErr(error.message || "Le catalogue n’a pas pu être chargé. Actualisez la page pour réessayer.", 0);
-      return;
+      catalogStatus.textContent = "Impossible de charger les matières et les niveaux. Réessayez.";
+      retryCatalog.hidden = false;
     }
-
-    buildChips("subjectsGrid", subjects, "subjects");
-    buildChips("levelsGrid", levels, "levels");
-    updateOtherFields();
-    ["otherSubject", "otherLevel"].forEach(function (id) {
-      var el = document.getElementById(id);
-      if (el) el.addEventListener("input", updateOtherFields);
-    });
+    updateSubmitState();
   }
+
+  retryCatalog.addEventListener("click", loadCatalog);
+  retryApplicationStatus.addEventListener("click", loadApplicationStatus);
 
   if (form) {
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
+      if (step !== 1 || submitButton.disabled) return;
       showErr("");
-      var btn = document.getElementById("submitBtn");
-      if (btn.disabled || !consentVersion) return;
-      if (!document.getElementById("consent").checked) {
-        return showErr("Acceptez les conditions d'utilisation.", 1);
+      if (!consentInput.checked) {
+        return showErr("Acceptez les conditions d’utilisation et la politique de confidentialité.", 1);
       }
-      btn.disabled = true;
-      btn.textContent = "Envoi en cours…";
+      sending = true;
+      updateSubmitState();
       try {
         var price = document.getElementById("pricePerHour").value;
         var body = {
@@ -240,8 +297,18 @@
         });
         var data = await res.json().catch(function () { return {}; });
         if (res.status === 409 && data.error === "consent_version_changed") {
-          await loadConsentVersion();
-          throw new Error("Les documents ont changé. Consultez-les puis cochez à nouveau votre acceptation avant d’envoyer votre candidature.");
+          await loadApplicationStatus();
+          if (serviceOpen && consentVersion) {
+            showErr("Les documents ont changé. Consultez-les puis acceptez-les à nouveau.", 1);
+          }
+          return;
+        }
+        if (res.status === 503 && (data.error === "service_not_open" || data.error === "legal_documents_unavailable")) {
+          await loadApplicationStatus();
+          if (serviceOpen && consentVersion) {
+            showErr("L’envoi est momentanément indisponible. Réessayez.", 1);
+          }
+          return;
         }
         if (!res.ok) throw new Error(data.message || data.error || "Erreur " + res.status);
 
@@ -249,8 +316,9 @@
         if (successEl) successEl.hidden = false;
       } catch (ex) {
         showErr(ex.message || "Envoi impossible", 1);
-        btn.disabled = !consentVersion;
-        btn.textContent = "Envoyer ma candidature";
+      } finally {
+        sending = false;
+        updateSubmitState();
       }
     });
   }
@@ -325,4 +393,5 @@
 
   goStep(0);
   loadCatalog();
+  loadApplicationStatus();
 })();
