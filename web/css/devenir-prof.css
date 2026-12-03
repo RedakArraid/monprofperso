@@ -48,6 +48,16 @@ fieldset.field legend { font-weight: 600; font-size: 13px; color: var(--ink); ma
 }
 .file-btn input { display: none; }
 .form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+.application-notice {
+  display: grid; justify-items: start; gap: 10px; margin-bottom: 20px;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--canvas); color: var(--muted); font-size: 14px;
+}
+.form-actions .btn:disabled {
+  background: #e4e9e5; color: #536057; cursor: not-allowed;
+  transform: none; box-shadow: none;
+}
+.check-row a[href] { text-decoration: underline; text-underline-offset: 2px; }
 .form-err { color: #c0392b; font-weight: 600; font-size: 14px; margin-top: 12px; }
 .success-box {
   max-width: 640px; margin: 0 auto; text-align: center; padding: 48px 24px;
