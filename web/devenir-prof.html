@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800;900&family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css?v=20260628o" />
-  <link rel="stylesheet" href="css/devenir-prof.css?v=20260628m" />
+  <link rel="stylesheet" href="css/devenir-prof.css?v=20261203-teacher" />
 </head>
 <body>
   <header class="site-header">
@@ -34,6 +34,10 @@
       <div class="devenir-card" id="formCard">
         <h1>Devenir professeur</h1>
         <p class="devenir-intro">Quelques clics suffisent. Notre équipe examinera votre dossier avant la publication de votre profil.</p>
+        <div class="application-notice" id="applicationNotice">
+          <p id="applicationStatus" role="status">Vérification de l’ouverture des candidatures…</p>
+          <button type="button" class="btn btn-ghost btn-sm" id="retryApplicationStatus" hidden>Vérifier à nouveau</button>
+        </div>
         <div class="progress-row" aria-hidden="true">
           <div class="progress-bar"><span></span></div>
           <div class="progress-bar"><span></span></div>
@@ -66,8 +70,12 @@
               </div>
             </fieldset>
 
-            <p id="formErrStep0" class="form-err" hidden></p>
-            <div class="form-actions"><button type="button" class="btn btn-primary" data-next>Suivant</button></div>
+            <div class="application-notice" id="catalogNotice">
+              <p id="catalogStatus" role="status">Chargement des matières et des niveaux…</p>
+              <button type="button" class="btn btn-ghost btn-sm" id="retryCatalog" hidden>Recharger les choix</button>
+            </div>
+            <p id="formErrStep0" class="form-err" role="alert" hidden></p>
+            <div class="form-actions"><button type="button" class="btn btn-primary" data-next disabled>Suivant</button></div>
           </div>
 
           <div class="form-step" hidden>
@@ -78,12 +86,12 @@
                 <label class="check-row" style="margin:0"><input type="checkbox" id="negotiable" /> Tarif négociable</label>
               </div>
             </div>
-            <label class="check-row"><input type="checkbox" id="consent" required /> J'accepte les <a href="#" data-legal="cgu">conditions d'utilisation</a> et la <a href="#" data-legal="confidentialite">politique de confidentialité</a>.</label>
+            <label class="check-row"><input type="checkbox" id="consent" required disabled /><span>J’accepte les <a id="applicationTerms" aria-disabled="true">conditions d’utilisation</a> et la <a id="applicationPrivacy" aria-disabled="true">politique de confidentialité</a>.</span></label>
             <p class="form-help" id="consentVersion">Chargement de la version des documents…</p>
-            <p id="formErrStep1" class="form-err" hidden></p>
+            <p id="formErrStep1" class="form-err" role="alert" hidden></p>
             <div class="form-actions">
               <button type="button" class="btn btn-ghost" data-prev>Retour</button>
-              <button type="submit" class="btn btn-primary" id="submitBtn">Envoyer ma candidature</button>
+              <button type="submit" class="btn btn-primary" id="submitBtn" aria-describedby="consentVersion" disabled>Envoyer ma candidature</button>
             </div>
           </div>
         </form>
@@ -109,6 +117,6 @@
 
   <footer class="footer"><div class="container footer-bottom"><span>© Mon Prof Perso (MP²)</span></div></footer>
   <script src="js/main.js"></script>
-  <script src="js/devenir-prof.js?v=20261129-security"></script>
+  <script src="js/devenir-prof.js?v=20261203-teacher"></script>
 </body>
 </html>
