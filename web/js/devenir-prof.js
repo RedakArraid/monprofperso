@@ -28,7 +28,7 @@
   var catalogStatus = document.getElementById("catalogStatus");
   var retryCatalog = document.getElementById("retryCatalog");
   var consentVersion = "";
-  var serviceOpen = false;
+  var applicationsOpen = false;
   var catalogReady = false;
   var sending = false;
 
@@ -39,7 +39,7 @@
   }
 
   function updateSubmitState() {
-    consentInput.disabled = !serviceOpen || !consentVersion;
+    consentInput.disabled = !applicationsOpen || !consentVersion;
     submitButton.disabled = !catalogReady || consentInput.disabled || sending;
     submitButton.textContent = sending ? "Envoi en cours…" : "Envoyer ma candidature";
   }
@@ -68,23 +68,24 @@
 
   async function loadApplicationStatus() {
     consentVersion = "";
-    serviceOpen = false;
+    applicationsOpen = false;
     consentInput.checked = false;
     setConsentLinks();
     updateSubmitState();
     setApplicationNotice("Vérification de l’ouverture des candidatures…", false);
     try {
       var result = await Promise.all([fetchJson("/api/auth/otp-channels"), fetchJson("/api/capabilities")]);
-      if (!result[0] || !result[1] || typeof result[1].serviceOpen !== "boolean") {
+      var open = result[1] && (result[1].teacherApplicationsOpen ?? result[1].serviceOpen);
+      if (!result[0] || typeof open !== "boolean") {
         throw new Error("État des candidatures indisponible");
       }
       var version = result[0].consentVersion;
       if (typeof version === "string" && version.trim()) consentVersion = version;
-      serviceOpen = result[1].serviceOpen;
+      applicationsOpen = open;
       setConsentLinks();
       var message = "";
       if (!consentVersion) message = "L’envoi des candidatures est fermé en attendant la publication des documents contractuels.";
-      else if (!serviceOpen) message = "L’envoi des candidatures est temporairement fermé.";
+      else if (!applicationsOpen) message = "L’envoi des candidatures est temporairement fermé.";
       setApplicationNotice(message, false);
     } catch (error) {
       setApplicationNotice("Impossible de vérifier l’ouverture des candidatures. Réessayez.", true);
@@ -298,14 +299,14 @@
         var data = await res.json().catch(function () { return {}; });
         if (res.status === 409 && data.error === "consent_version_changed") {
           await loadApplicationStatus();
-          if (serviceOpen && consentVersion) {
+          if (applicationsOpen && consentVersion) {
             showErr("Les documents ont changé. Consultez-les puis acceptez-les à nouveau.", 1);
           }
           return;
         }
         if (res.status === 503 && (data.error === "service_not_open" || data.error === "legal_documents_unavailable")) {
           await loadApplicationStatus();
-          if (serviceOpen && consentVersion) {
+          if (applicationsOpen && consentVersion) {
             showErr("L’envoi est momentanément indisponible. Réessayez.", 1);
           }
           return;
