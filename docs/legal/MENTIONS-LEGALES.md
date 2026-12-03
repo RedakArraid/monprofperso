@@ -6,12 +6,13 @@
 
 Mon Prof Perso est un service de mise en relation pour le soutien scolaire. Il est accessible sur monprofperso.com et dans les applications Mon Prof Perso.
 
-- **Exploitant**. Nom légal de l’exploitant individuel ou raison sociale et forme juridique de l’organisme à renseigner.
-- **Adresse professionnelle**. Adresse complète à renseigner.
-- **Immatriculation**. RCCM, indication du capital social ou identifiant fiscal selon le statut et les obligations applicables.
-- **Représentant de l’exploitant**. Nom et qualité à renseigner si applicable.
-- **Support**. Adresse e-mail et numéro de téléphone publics à renseigner.
-- **Données personnelles**. Adresse e-mail ou point de contact à renseigner pour l’accès aux données, la rectification, l’opposition et la suppression.
+- **Nom légal et forme juridique de l’exploitant** __________________________________
+- **Adresse professionnelle** __________________________________________________
+- **Immatriculation, si applicable** _____________________________________________
+- **Nom et qualité du représentant, si applicable** _______________________________
+- **E-mail du support** _________________________________________________________
+- **Téléphone du support** _____________________________________________________
+- **Contact pour les données personnelles** ______________________________________
 
 ## Hébergement et prestataires
 
