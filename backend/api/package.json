@@ -29,7 +29,7 @@
     "@types/nodemailer": "^6.4.17",
     "@types/pg": "^8.11.6",
     "tsx": "^4.23.15",
-    "typescript": "^5.5.4"
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "node-pg-migrate": {
