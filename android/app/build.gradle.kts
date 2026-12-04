@@ -111,7 +111,7 @@ gradle.taskGraph.whenReady {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    val composeBom = platform("androidx.compose:compose-bom:2024.09.02")
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
